@@ -24,13 +24,13 @@ from .constants import PRINT_WIDTH_PX
 # come out darker than the file: 128 gave ~50% black dots but printed ~70% dark.
 # 180 gives ~31% black dots. Raise it to print lighter, lower it for darker.
 TARGET_MEAN = 220
-TARGET_STD = 65
+TARGET_STD = 90
 # Caps the contrast boost, so a near-black or flat photo comes out dim
 # instead of turning into amplified sensor noise.
 MAX_GAIN = 2.0
 
 # Dither grid size: each dithered pixel prints as an N x N block of dots.
-DITHER_PIXEL_SIZE = 2
+DITHER_PIXEL_SIZE = 1
 
 # Error diffusion kernels as (dx, dy, weight) offsets from the current pixel.
 # Each pixel's rounding error is pushed onto neighbors not yet visited.
