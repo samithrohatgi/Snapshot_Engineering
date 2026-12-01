@@ -20,3 +20,4 @@ PRINTER_VENDOR_ID  = 0x0416   # tested POS80 thermal printer
 PRINTER_PRODUCT_ID = 0x5011
 PRINTER_TIMEOUT_MS = 10000    # longest one USB write may block, e.g. out of paper
 PRINT_WIDTH_PX     = 576      # printable dots: 576 for 80mm paper, 384 for 58mm
+SPACER_LINES       = 1        # blank lines after each receipt element

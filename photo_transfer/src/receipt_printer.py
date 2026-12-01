@@ -18,6 +18,7 @@ from .constants import (
   PRINTER_PRODUCT_ID,
   PRINTER_TIMEOUT_MS,
   PRINTER_VENDOR_ID,
+  SPACER_LINES,
 )
 from .photo_processing import process_photo
 
@@ -87,22 +88,30 @@ class ReceiptPrinter:
     if isinstance(photo, (str, Path)):
       qr_url = photo_gallery_url(event.get("galleryUrl"), Path(photo).stem)
 
+    # Each element is followed by a spacer: a gap between elements, and after
+    # the last one so the cut (feed=False) doesn't land flush on it.
     def job(printer):
       printer.set(align="center")
       if logo is not None:
         printer.image(logo)
+        printer.ln(SPACER_LINES)
       name = clean(event.get("name"))
       if name:
         printer.set(align="center", bold=True, double_width=True, double_height=True)
         printer.text(name + "\n")
         printer.set(align="center", bold=False, normal_textsize=True)
+        # After the size reset, so the gap is one normal-height line.
+        printer.ln(SPACER_LINES)
       printer.image(bitmap)
+      printer.ln(SPACER_LINES)
       message = clean(event.get("message"))
       if message:
         printer.text(message + "\n")
+        printer.ln(SPACER_LINES)
       if qr_url:
         # Rendered as an image so any printer works; a 165-char URL is 275 of 576 dots (~34 mm) wide.
         printer.qr(qr_url, ec=QR_ECLEVEL_M, size=5, native=False, center=True)
+        printer.ln(SPACER_LINES)
 
     return self._print(job)
 
