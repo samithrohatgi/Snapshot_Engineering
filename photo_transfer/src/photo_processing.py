@@ -19,7 +19,8 @@ from PIL import Image, ImageOps
 from .constants import PRINT_WIDTH_PX
 
 # Exposure targets on the 0-255 scale. Every photo is shifted and scaled so
-# its average brightness and contrast (standard deviation) match these.
+# its center brightness and contrast (standard deviation) approach these
+# targets before clipping to the printable range.
 # The mean sits well above mid-gray (128) because printed dots spread and
 # come out darker than the file: 128 gave ~50% black dots but printed ~70% dark.
 # 180 gives ~31% black dots. Raise it to print lighter, lower it for darker.
@@ -28,6 +29,10 @@ TARGET_STD = 90
 # Caps the contrast boost, so a near-black or flat photo comes out dim
 # instead of turning into amplified sensor noise.
 MAX_GAIN = 2.0
+
+# Measure exposure in the central 50% of the width and height.
+# Use 1.0 to restore whole-image metering; smaller values focus on the subject.
+EXPOSURE_CENTER_FRACTION = 0.5
 
 # Dither grid size: each dithered pixel prints as an N x N block of dots.
 DITHER_PIXEL_SIZE = 1
@@ -73,15 +78,27 @@ def to_grayscale(img):
   return img.convert("L")
 
 
-def correct_exposure(gray, target_mean=TARGET_MEAN, target_std=TARGET_STD):
-  """Return a grayscale image whose average brightness and contrast match the targets.
+def correct_exposure(
+  gray, target_mean=TARGET_MEAN, target_std=TARGET_STD,
+  center_fraction=EXPOSURE_CENTER_FRACTION,
+):
+  """Meter the center of the photo, then correct exposure across the full image.
 
-  Pixels are shifted so the mean lands on target_mean, then spread out (or
-  squeezed) around it so the standard deviation lands on target_std.
-  Values pushed past black or white are clipped.
+  center_fraction is the fraction of both width and height used for metering.
+  The central region sets the mean and contrast, reducing the influence of
+  background around the edges. No pixels are cropped from the output.
+  Values pushed past black or white are clipped, and MAX_GAIN limits contrast.
   """
+  if not 0 < center_fraction <= 1:
+    raise ValueError("center_fraction must be greater than 0 and at most 1")
   pixels = np.asarray(gray, dtype=np.float32)
-  mean, std = pixels.mean(), pixels.std()
+  height, width = pixels.shape
+  meter_width = max(1, round(width * center_fraction))
+  meter_height = max(1, round(height * center_fraction))
+  left = (width - meter_width) // 2
+  top = (height - meter_height) // 2
+  center = pixels[top:top + meter_height, left:left + meter_width]
+  mean, std = center.mean(), center.std()
   gain = min(target_std / std, MAX_GAIN) if std > 0 else 1.0
   corrected = (pixels - mean) * gain + target_mean
   return Image.fromarray(np.clip(corrected, 0, 255).round().astype(np.uint8))
