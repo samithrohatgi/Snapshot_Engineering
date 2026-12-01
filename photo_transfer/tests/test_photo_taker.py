@@ -2,6 +2,8 @@ import subprocess
 from pathlib import Path
 
 import pytest
+import re
+
 from src.photo_taker import PhotoTaker
 
 
@@ -26,6 +28,7 @@ def test_take_photo_returns_path(camera, tmp_path, monkeypatch):
   photo = camera.take_photo()
 
   assert photo.suffix == ".jpg"
+  assert re.fullmatch(r"[A-Za-z0-9]{7}", photo.stem)
   assert photo.read_bytes() == b"fake jpeg"
   # The temporary file was renamed, not left behind.
   assert list(tmp_path.iterdir()) == [photo]
@@ -45,3 +48,13 @@ def test_failed_capture_returns_none(camera, tmp_path, monkeypatch, error):
   assert camera.take_photo() is None
   # The partial capture was cleaned up.
   assert list(tmp_path.iterdir()) == []
+
+
+def test_photo_id_skips_ids_still_on_the_pi(camera, tmp_path, monkeypatch):
+  (tmp_path / "aaaaaaa.jpg").write_bytes(b"waiting to upload")
+  ids = iter(["aaaaaaa", "bbbbbbb"])
+  monkeypatch.setattr("src.photo_taker.new_photo_id", lambda: next(ids))
+  monkeypatch.setattr("src.photo_taker.subprocess.run", fake_rpicam())
+
+  assert camera.take_photo() == tmp_path / "bbbbbbb.jpg"
+  assert (tmp_path / "aaaaaaa.jpg").read_bytes() == b"waiting to upload"

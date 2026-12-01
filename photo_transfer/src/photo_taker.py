@@ -1,9 +1,19 @@
 import logging
+import secrets
+import string
 import subprocess
-import uuid
 from pathlib import Path
 
 from .constants import PHOTO_DIRECTORY
+
+# Photo IDs go in each receipt's QR link, so they're short: 7 random letters/digits
+# (62^7 = 3.5 trillion), a ~1 in 280,000 chance of a repeat in a 5,000-photo event.
+PHOTO_ID_LENGTH = 7
+PHOTO_ID_CHARS = string.ascii_letters + string.digits
+
+
+def new_photo_id():
+    return "".join(secrets.choice(PHOTO_ID_CHARS) for _ in range(PHOTO_ID_LENGTH))
 
 
 class PhotoTaker:
@@ -15,7 +25,7 @@ class PhotoTaker:
     def take_photo(self):
         """Capture a photo. Returns its path, or None if the capture failed."""
         try:
-            temporary_path = Path(self.storage_path) / f"{uuid.uuid4().hex}.tmp"
+            temporary_path = self._new_temporary_path()
             subprocess.run(
                 ["rpicam-still", "-n", "-t", "500", "--encoding", "jpg", "-o", str(temporary_path)],
                 capture_output=True, 
@@ -43,6 +53,14 @@ class PhotoTaker:
 
         return photo_path
 
+
+    def _new_temporary_path(self) -> Path:
+        """A <photo id>.tmp path whose ID no photo still waiting on this Pi uses."""
+        while True:
+            temporary_path = Path(self.storage_path) / f"{new_photo_id()}.tmp"
+            # exists() also catches IDs differing only in case on case-insensitive disks.
+            if not temporary_path.exists() and not temporary_path.with_suffix(".jpg").exists():
+                return temporary_path
 
     def _fail(self, temp_path: Path):
         temp_path.unlink(missing_ok = True)
