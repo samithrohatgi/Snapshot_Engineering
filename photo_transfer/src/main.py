@@ -39,11 +39,6 @@ if __name__ == "__main__":
 
     if photo is not None:
         printer.print_image(photo)
-
-    photo2 = camera.take_photo()
-
-    if photo2 is not None:
-        printer.print_image(photo2)
         
     if poller.poll():
         uploader.upload()
