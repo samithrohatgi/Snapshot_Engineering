@@ -1,8 +1,6 @@
 import logging
-from pathlib import Path
 
 import boto3
-from dotenv import load_dotenv
 from boto3.exceptions import S3UploadFailedError
 from botocore.exceptions import (
     BotoCoreError,
@@ -14,7 +12,6 @@ from .photo_store import PhotoStore
 
 class BatchUploader:
     def __init__(self, batch: PhotoStore, bucket: str):
-        load_dotenv(Path(__file__).resolve().parents[1] / ".env")
         self.batch = batch
         self.client = boto3.client("s3", region_name="us-east-2")
         self.logs = logging.getLogger(__name__)

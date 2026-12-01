@@ -16,7 +16,7 @@ from math import ceil
 import numpy as np
 from PIL import Image, ImageOps
 
-from .constants import PRINT_WIDTH_PX
+from .constants import LOGO_MAX_WIDTH, PRINT_WIDTH_PX
 
 # Exposure targets on the 0-255 scale. Every photo is shifted and scaled so
 # its center brightness and contrast (standard deviation) approach these
@@ -58,6 +58,20 @@ KERNELS = {
 # each pixel is black with a probability set by how dark it is. Random gives a
 # film-grain look with no patterns, but loses more fine detail.
 METHODS = ["floyd-steinberg", *KERNELS, "random"]
+
+
+def prepare_logo(source, max_width=LOGO_MAX_WIDTH, width=PRINT_WIDTH_PX):
+  """Flatten transparency, shrink only, dither, and center on white paper."""
+  img = ImageOps.exif_transpose(source).convert("RGBA")
+  img = Image.alpha_composite(Image.new("RGBA", img.size, "white"), img).convert("L")
+  img = ImageOps.autocontrast(img, cutoff=1)
+  limit = min(max_width, width)
+  if img.width > limit:
+    img = img.resize((limit, max(1, round(img.height * limit / img.width))), Image.LANCZOS)
+  img = img.convert("1")
+  canvas = Image.new("1", (width, img.height), 1)
+  canvas.paste(img, ((width - img.width) // 2, 0))
+  return canvas
 
 
 def resize_to_width(photo, width=PRINT_WIDTH_PX):

@@ -101,7 +101,7 @@ python -m pip install -r requirements-dev.txt
 Copy `.env.example` to `.env` in this directory and fill in your AWS access key
 ID and secret access key. If you have temporary credentials, also add
 `AWS_SESSION_TOKEN`. Do not commit `.env`; it is ignored by Git.
-The uploader loads this file before creating its S3 client. Existing environment
+The main script loads this file before fetching events or creating its S3 client. Existing environment
 variables take precedence over values in `.env`.
 
 Confirm that the `snapshot-photo` bucket is in `us-east-2`, or update the region
@@ -112,7 +112,7 @@ To test without Raspberry Pi camera or Wi-Fi dependencies, place a disposable
 `.jpg` file in `photos/` and run this from the `photo_transfer` directory:
 
 ```bash
-python -c "import logging; logging.basicConfig(level=logging.INFO); from src.batch_uploader import BatchUploader; from src.photo_store import PhotoStore; from src.constants import BUCKET; BatchUploader(PhotoStore('photos'), BUCKET).upload()"
+python -c "import logging; from dotenv import load_dotenv; load_dotenv(); logging.basicConfig(level=logging.INFO); from src.batch_uploader import BatchUploader; from src.photo_store import PhotoStore; from src.constants import BUCKET; BatchUploader(PhotoStore('photos'), BUCKET).upload()"
 ```
 
 Check the S3 console under `snapshot-photo/images/testing/` to confirm the upload.
@@ -122,7 +122,41 @@ on the SD card for retry. If local deletion fails, the error is logged and the
 file may be uploaded again on the next run.
 
 `python -m src.main` runs the full Raspberry Pi workflow and requires its camera,
-LED dependencies, and configured Wi-Fi network.
+printer dependencies, and configured Wi-Fi network.
+
+### Event branding on the Pi
+
+Set these in the Pi's own `photo_transfer/.env`:
+
+```dotenv
+SNAPSHOT_API_URL=https://your-api-host
+UPLOAD_API_KEY=your-booth-api-key
+```
+
+Use the API base URL (including its stage prefix, if any), without
+`/booth/current-event`. The key is sent in the `x-api-key` header; it is never
+printed. Keep the AWS credentials above while uploads still use direct S3 access.
+
+Run `python -m src.main` from `photo_transfer/`. At startup, and again when the
+Wi-Fi check succeeds, `CurrentEvent` fetches `/booth/current-event`. On an event
+change it downloads the permanent `logoUrl`, follows its redirect to S3 without
+forwarding the API key, and caches `event/current.json` and `event/logo.png`.
+Logo downloads have a 30-second timeout and a 10 MB limit. The logo is flattened
+onto white, shrunk to at most 384 dots without enlarging small images, dithered,
+and centered on a 576-dot canvas.
+
+Each receipt prints the logo, event name, date, location, room, message, and
+photo, followed by one cut. Unsupported text characters and printer control
+characters are removed. Network or logo download failures retain the previous
+cached event for offline printing; without a cache the receipt is photo-only.
+An event without a logo removes the previous logo. Unchanged event IDs do not
+trigger another logo download.
+
+To verify on hardware, create an event with a transparent PNG logo, run the
+script, and check both cache files and the printed receipt. Disconnect Wi-Fi
+and run again to check cached printing. Reconnect and switch the current event
+to check that the branding updates. The current main script still captures one
+photo per run; button-driven continuous operation is separate work.
 
 ### 5. Run Tests
 

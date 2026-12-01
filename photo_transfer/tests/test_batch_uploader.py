@@ -1,6 +1,5 @@
 
 import logging
-from pathlib import Path
 from unittest.mock import Mock, call
 
 import pytest
@@ -152,21 +151,3 @@ def test_correct_bucket(uploader, mock_s3):
 
     for upload_call in client.upload_file.call_args_list:
         assert upload_call.kwargs["Bucket"] == "test-photo-bucket"
-
-
-def test_env_loaded_before_client_creation(monkeypatch, store, mock_s3):
-    from src import batch_uploader
-
-    _, factory = mock_s3
-    calls = Mock()
-    loader = Mock()
-    monkeypatch.setattr(batch_uploader, "load_dotenv", loader)
-    calls.attach_mock(loader, "load_env")
-    calls.attach_mock(factory, "create_client")
-
-    BatchUploader(store, "test-photo-bucket")
-
-    assert calls.mock_calls == [
-        call.load_env(Path(batch_uploader.__file__).resolve().parents[1] / ".env"),
-        call.create_client("s3", region_name="us-east-2"),
-    ]

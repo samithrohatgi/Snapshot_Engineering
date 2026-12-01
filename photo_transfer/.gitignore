@@ -12,5 +12,8 @@ __pycache__/
 # Environment variables and secrets
 .env
 
+# Cached booth event and logo
+event/
+
 # OS files
 .DS_Store

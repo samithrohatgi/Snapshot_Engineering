@@ -2,9 +2,13 @@
 
 import logging
 import sys
+from datetime import date
+from pathlib import Path
+import unicodedata
 
 import usb.core
 import usb.util
+from PIL import Image
 from escpos.exceptions import Error as EscposError
 from escpos.printer import Usb
 
@@ -56,6 +60,51 @@ class ReceiptPrinter:
     if not text.endswith("\n"):
       text += "\n"
     return self._print(lambda printer: printer.text(text))
+
+  def print_receipt(self, photo, event=None, logo_path=None) -> bool:
+    """Print cached event branding and a photo in one USB job with one cut."""
+    try:
+      bitmap = process_photo(photo)
+    except OSError:
+      self.logs.exception("Could not read image %s", photo)
+      return False
+    logo = None
+    if event and logo_path and Path(logo_path).is_file():
+      try:
+        with Image.open(logo_path) as source:
+          logo = source.copy()
+      except OSError:
+        self.logs.warning("Could not read cached logo; printing event text and photo")
+
+    def clean(value):
+      ascii_text = unicodedata.normalize("NFKD", value or "").encode("ascii", "ignore").decode()
+      # Drop printer control characters as well as unsupported characters.
+      return "".join(char for char in ascii_text if char.isprintable() or char == "\n").strip()
+
+    def job(printer):
+      if event:
+        printer.set(align="center")
+        if logo is not None:
+          printer.image(logo)
+        name = clean(event.get("name"))
+        if name:
+          printer.set(align="center", bold=True, double_width=True, double_height=True)
+          printer.text(name + "\n")
+          printer.set(align="center", bold=False, normal_textsize=True)
+        event_date = clean(event.get("date"))
+        if event_date:
+          try:
+            parsed = date.fromisoformat(event_date)
+            event_date = f"{parsed:%b} {parsed.day}, {parsed.year}"
+          except ValueError:
+            pass
+        for value in (event_date, event.get("location"), event.get("room"), event.get("message")):
+          text = clean(value)
+          if text:
+            printer.text(text + "\n")
+      printer.image(bitmap)
+
+    return self._print(job)
 
   def _print(self, job) -> bool:
     """Connect to the printer, run job(printer), then cut the paper."""

@@ -1,4 +1,8 @@
 PHOTO_DIRECTORY = "photos/"
+EVENT_DIR = "event/"
+EVENT_JSON = EVENT_DIR + "current.json"
+LOGO_PATH = EVENT_DIR + "logo.png"
+LOGO_MAX_WIDTH = 384
 NETWORK = "samith’s iphone"
 SYSTEM = "Pi"
 BUCKET = "snapshot-photo"

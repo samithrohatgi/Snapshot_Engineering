@@ -63,11 +63,11 @@ def photo(tmp_path):
 def test_print_image(receipt_printer, mock_usb, device, photo):
   assert receipt_printer.print_image(photo) is True
 
-  mock_usb.find.assert_called_once_with(idVendor=0x0416, idProduct=0x5011, backend=None)
+  mock_usb.find.assert_called_once_with(idVendor=0x0416, idProduct=0x5011, backend=receipt_printer.backend)
   mock_usb.dispose.assert_called_once_with(device)
   mock_usb.usb_class.assert_called_once_with(
     0x0416, 0x5011,
-    usb_args={"backend": None},
+    usb_args={"backend": receipt_printer.backend},
     timeout=PRINTER_TIMEOUT_MS,
     out_ep=0x03,
     in_ep=0x81,
@@ -163,3 +163,36 @@ def test_endpoints_require_out_endpoint():
 
   with pytest.raises(usb.core.USBError):
     _find_endpoints(device)
+
+
+def test_event_receipt_order_and_single_cut(receipt_printer, mock_usb, photo, tmp_path):
+  logo_path = tmp_path / "logo.png"
+  Image.new("1", (576, 20), 1).save(logo_path)
+  event = dict(name="Caf\u00e9 \U0001f389", date="2026-12-05", location="Pauley",
+               room="Room 1", message="Thanks!\x1b\x00")
+  assert receipt_printer.print_receipt(photo, event, logo_path)
+  calls = mock_usb.printer.method_calls
+  actions = [call[0] for call in calls if call[0] in ("image", "text", "cut")]
+  assert actions == ["image", "text", "text", "text", "text", "text", "image", "cut"]
+  text = [call.args[0] for call in mock_usb.printer.text.call_args_list]
+  assert text == ["Cafe\n", "Dec 5, 2026\n", "Pauley\n", "Room 1\n", "Thanks!\n"]
+  assert mock_usb.printer.image.call_args_list[0].args[0].height == 20
+  assert mock_usb.printer.image.call_args_list[1].args[0].height == 432
+  mock_usb.printer.cut.assert_called_once_with(feed=False)
+  mock_usb.printer.close.assert_called_once()
+
+
+def test_receipt_without_event_is_photo_only(receipt_printer, mock_usb, photo, tmp_path):
+  # An orphaned old logo must not be printed without a saved event.
+  logo_path = tmp_path / "logo.png"
+  Image.new("1", (576, 20), 1).save(logo_path)
+  assert receipt_printer.print_receipt(photo, None, logo_path)
+  mock_usb.printer.image.assert_called_once()
+  mock_usb.printer.text.assert_not_called()
+  mock_usb.printer.cut.assert_called_once_with(feed=False)
+
+
+def test_receipt_with_missing_logo_still_prints_text(receipt_printer, mock_usb, photo, tmp_path):
+  assert receipt_printer.print_receipt(photo, {"name": "Party"}, tmp_path / "missing.png")
+  mock_usb.printer.text.assert_called_once_with("Party\n")
+  mock_usb.printer.image.assert_called_once()
