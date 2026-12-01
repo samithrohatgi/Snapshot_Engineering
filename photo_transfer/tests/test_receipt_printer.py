@@ -7,7 +7,7 @@ import usb.core
 from escpos.exceptions import DeviceNotFoundError
 from PIL import Image
 from src.constants import PRINT_WIDTH_PX, PRINTER_TIMEOUT_MS
-from src.receipt_printer import ReceiptPrinter, _find_endpoints
+from src.receipt_printer import ReceiptPrinter, _find_endpoints, photo_gallery_url
 
 
 class FakeInterface(list):
@@ -165,21 +165,45 @@ def test_endpoints_require_out_endpoint():
     _find_endpoints(device)
 
 
+GALLERY = "https://site/gallery.html?eventId=7#token=abc"
+
+
 def test_event_receipt_order_and_single_cut(receipt_printer, mock_usb, photo, tmp_path):
   logo_path = tmp_path / "logo.png"
   Image.new("1", (576, 20), 1).save(logo_path)
   event = dict(name="Caf\u00e9 \U0001f389", date="2026-12-05", location="Pauley",
-               room="Room 1", message="Thanks!\x1b\x00")
+               room="Room 1", message="Thanks!\x1b\x00", galleryUrl=GALLERY)
   assert receipt_printer.print_receipt(photo, event, logo_path)
   calls = mock_usb.printer.method_calls
-  actions = [call[0] for call in calls if call[0] in ("image", "text", "cut")]
-  assert actions == ["image", "text", "text", "text", "text", "text", "image", "cut"]
+  actions = [call[0] for call in calls if call[0] in ("image", "text", "qr", "cut")]
+  assert actions == ["image", "text", "image", "text", "qr", "cut"]
   text = [call.args[0] for call in mock_usb.printer.text.call_args_list]
-  assert text == ["Cafe\n", "Dec 5, 2026\n", "Pauley\n", "Room 1\n", "Thanks!\n"]
+  assert text == ["Cafe\n", "Thanks!\n"]
   assert mock_usb.printer.image.call_args_list[0].args[0].height == 20
   assert mock_usb.printer.image.call_args_list[1].args[0].height == 432
+  qr = mock_usb.printer.qr.call_args
+  assert qr.args[0] == "https://site/gallery.html?eventId=7&imageId=photo#token=abc"
+  assert qr.kwargs["native"] is False and qr.kwargs["center"] is True
   mock_usb.printer.cut.assert_called_once_with(feed=False)
   mock_usb.printer.close.assert_called_once()
+
+
+def test_receipt_skips_qr_without_gallery_url(receipt_printer, mock_usb, photo):
+  assert receipt_printer.print_receipt(photo, {"name": "Party", "galleryUrl": None})
+  mock_usb.printer.qr.assert_not_called()
+  mock_usb.printer.image.assert_called_once()
+
+
+@pytest.mark.parametrize("gallery, expected", [
+  (GALLERY, "https://site/gallery.html?eventId=7&imageId=ab12#token=abc"),
+  ("http://site/g", "http://site/g?imageId=ab12"),
+  ("javascript:alert(1)", None),
+  ("/gallery.html?eventId=7", None),
+  (None, None),
+  (7, None),
+])
+def test_photo_gallery_url(gallery, expected):
+  assert photo_gallery_url(gallery, "ab12") == expected
 
 
 def test_receipt_without_event_is_photo_only(receipt_printer, mock_usb, photo, tmp_path):

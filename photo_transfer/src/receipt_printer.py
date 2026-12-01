@@ -2,13 +2,14 @@
 
 import logging
 import sys
-from datetime import date
 from pathlib import Path
 import unicodedata
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 import usb.core
 import usb.util
 from PIL import Image
+from escpos.constants import QR_ECLEVEL_M
 from escpos.exceptions import Error as EscposError
 from escpos.printer import Usb
 
@@ -81,28 +82,27 @@ class ReceiptPrinter:
       # Drop printer control characters as well as unsupported characters.
       return "".join(char for char in ascii_text if char.isprintable() or char == "\n").strip()
 
+    event = event or {}
+    qr_url = None
+    if isinstance(photo, (str, Path)):
+      qr_url = photo_gallery_url(event.get("galleryUrl"), Path(photo).stem)
+
     def job(printer):
-      if event:
-        printer.set(align="center")
-        if logo is not None:
-          printer.image(logo)
-        name = clean(event.get("name"))
-        if name:
-          printer.set(align="center", bold=True, double_width=True, double_height=True)
-          printer.text(name + "\n")
-          printer.set(align="center", bold=False, normal_textsize=True)
-        event_date = clean(event.get("date"))
-        if event_date:
-          try:
-            parsed = date.fromisoformat(event_date)
-            event_date = f"{parsed:%b} {parsed.day}, {parsed.year}"
-          except ValueError:
-            pass
-        for value in (event_date, event.get("location"), event.get("room"), event.get("message")):
-          text = clean(value)
-          if text:
-            printer.text(text + "\n")
+      printer.set(align="center")
+      if logo is not None:
+        printer.image(logo)
+      name = clean(event.get("name"))
+      if name:
+        printer.set(align="center", bold=True, double_width=True, double_height=True)
+        printer.text(name + "\n")
+        printer.set(align="center", bold=False, normal_textsize=True)
       printer.image(bitmap)
+      message = clean(event.get("message"))
+      if message:
+        printer.text(message + "\n")
+      if qr_url:
+        # Rendered as an image so any printer works; a 150-char URL is 408 of 576 dots wide.
+        printer.qr(qr_url, ec=QR_ECLEVEL_M, size=8, native=False, center=True)
 
     return self._print(job)
 
@@ -150,6 +150,17 @@ class ReceiptPrinter:
       return False
 
     return True
+
+
+def photo_gallery_url(gallery_url, image_id):
+  """Return gallery_url with imageId=image_id added to its query, or None if unusable."""
+  if not isinstance(gallery_url, str) or not image_id:
+    return None
+  parts = urlsplit(gallery_url)
+  if parts.scheme not in ("http", "https") or not parts.netloc:
+    return None
+  query = urlencode(parse_qsl(parts.query, keep_blank_values=True) + [("imageId", image_id)])
+  return urlunsplit(parts._replace(query=query))
 
 
 def _find_endpoints(device):
