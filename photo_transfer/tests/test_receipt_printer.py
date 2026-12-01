@@ -6,7 +6,7 @@ import pytest
 import usb.core
 from escpos.exceptions import DeviceNotFoundError
 from PIL import Image
-from src.constants import PRINT_WIDTH_PX, PRINTER_TIMEOUT_MS
+from src.constants import PRINT_WIDTH_PX, PRINTER_TIMEOUT_MS, SPACER_LINES
 from src.receipt_printer import ReceiptPrinter, _find_endpoints, photo_gallery_url
 
 
@@ -168,15 +168,25 @@ def test_endpoints_require_out_endpoint():
 GALLERY = "https://site/gallery.html?eventId=7#token=abc"
 
 
+def printed_actions(printer):
+  """Printed elements, spacers and cuts in order; also checks every spacer's size."""
+  calls = [call for call in printer.method_calls if call[0] in ("image", "text", "qr", "ln", "cut")]
+  assert all(call.args == (SPACER_LINES,) for call in calls if call[0] == "ln")
+  return [call[0] for call in calls]
+
+
 def test_event_receipt_order_and_single_cut(receipt_printer, mock_usb, photo, tmp_path):
   logo_path = tmp_path / "logo.png"
   Image.new("1", (576, 20), 1).save(logo_path)
   event = dict(name="Caf\u00e9 \U0001f389", date="2026-12-05", location="Pauley",
                room="Room 1", message="Thanks!\x1b\x00", galleryUrl=GALLERY)
   assert receipt_printer.print_receipt(photo, event, logo_path)
-  calls = mock_usb.printer.method_calls
-  actions = [call[0] for call in calls if call[0] in ("image", "text", "qr", "cut")]
-  assert actions == ["image", "text", "image", "text", "qr", "cut"]
+  assert printed_actions(mock_usb.printer) == [
+    "image", "ln", "text", "ln", "image", "ln", "text", "ln", "qr", "ln", "cut"]
+  # The spacer after the double-size name comes after the size reset.
+  calls = [call[0] for call in mock_usb.printer.method_calls]
+  assert calls[calls.index("text") + 1:calls.index("text") + 3] == ["set", "ln"]
+  assert mock_usb.printer.method_calls[calls.index("text") + 1].kwargs["normal_textsize"] is True
   text = [call.args[0] for call in mock_usb.printer.text.call_args_list]
   assert text == ["Cafe\n", "Thanks!\n"]
   assert mock_usb.printer.image.call_args_list[0].args[0].height == 20
@@ -214,9 +224,16 @@ def test_receipt_without_event_is_photo_only(receipt_printer, mock_usb, photo, t
   mock_usb.printer.image.assert_called_once()
   mock_usb.printer.text.assert_not_called()
   mock_usb.printer.cut.assert_called_once_with(feed=False)
+  assert printed_actions(mock_usb.printer) == ["image", "ln", "cut"]
 
 
 def test_receipt_with_missing_logo_still_prints_text(receipt_printer, mock_usb, photo, tmp_path):
   assert receipt_printer.print_receipt(photo, {"name": "Party"}, tmp_path / "missing.png")
   mock_usb.printer.text.assert_called_once_with("Party\n")
   mock_usb.printer.image.assert_called_once()
+  assert printed_actions(mock_usb.printer) == ["text", "ln", "image", "ln", "cut"]
+
+
+def test_receipt_without_logo_or_message_has_no_double_spacer(receipt_printer, mock_usb, photo):
+  assert receipt_printer.print_receipt(photo, {"name": "Party", "galleryUrl": GALLERY})
+  assert printed_actions(mock_usb.printer) == ["text", "ln", "image", "ln", "qr", "ln", "cut"]
