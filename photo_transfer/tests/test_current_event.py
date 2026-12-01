@@ -1,6 +1,7 @@
 import io
 import json
 from unittest.mock import Mock
+from urllib.error import HTTPError
 from urllib.request import Request
 
 import pytest
@@ -117,3 +118,21 @@ def test_missing_configuration_and_corrupt_cache(tmp_path):
     manager.json_path.write_text("broken json")
     assert manager.load_event() is None
     assert manager.fetch_current_event() is None
+
+
+def test_logo_http_error_reports_step_without_secrets(tmp_path, event, caplog):
+    manager = CurrentEvent(tmp_path, "https://api.example", "private-api-key")
+    error = HTTPError("https://bucket.example/logo?signature=private-signature", 403,
+                      "private-server-response", {}, None)
+    respond(manager, [json.dumps(event).encode(), error])
+    manager.refresh_event()
+    assert "while downloading logo: HTTP 403" in caplog.text
+    assert "private" not in caplog.text
+    assert "bucket.example" not in caplog.text
+
+
+def test_foreign_logo_error_explains_configuration(tmp_path, event, caplog):
+    manager = CurrentEvent(tmp_path, "https://api.example", "secret")
+    respond(manager, [json.dumps(dict(event, logoUrl="https://other.example/logo")).encode()])
+    manager.refresh_event()
+    assert "while validating logo URL: Logo link must belong to the configured API" in caplog.text

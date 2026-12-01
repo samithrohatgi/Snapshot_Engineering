@@ -6,6 +6,7 @@ import logging
 import os
 import re
 from pathlib import Path
+from urllib.error import HTTPError, URLError
 from urllib.parse import urljoin, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
@@ -16,6 +17,22 @@ from .photo_processing import prepare_logo
 
 MAX_LOGO_BYTES = 10 * 1024 * 1024
 MAX_EVENT_BYTES = 64 * 1024
+
+
+def _error_summary(error):
+    """Describe failures without exposing URLs, headers, or server responses."""
+    if isinstance(error, HTTPError):
+        return f"HTTP {error.code}"
+    if isinstance(error, URLError):
+        return f"network error ({type(error.reason).__name__})"
+    if isinstance(error, ValueError) and str(error) in (
+        "Event response exceeds size limit", "Invalid event response",
+        "Logo link must belong to the configured API",
+    ):
+        return str(error)
+    if isinstance(error, OSError) and error.errno is not None:
+        return f"{type(error).__name__} (errno {error.errno})"
+    return type(error).__name__
 
 
 class _LogoRedirectHandler(HTTPRedirectHandler):
@@ -64,9 +81,9 @@ class CurrentEvent:
             if not self._valid_event(event):
                 raise ValueError("Invalid event response")
             return event
-        except Exception:
+        except Exception as error:
             # Do not log request URLs or headers, which may contain credentials.
-            self.logs.warning("Could not fetch current event; using cached branding")
+            self.logs.warning("Could not fetch current event: %s; using cached branding", _error_summary(error))
             return None
 
     def fetch_current_event_id(self):
@@ -88,26 +105,37 @@ class CurrentEvent:
         saved = self.load_event()
         if saved and saved["eventId"] == event["eventId"]:
             return
+        step = "creating event cache directory"
         try:
             self.directory.mkdir(parents=True, exist_ok=True)
             logo = None
             if event.get("logoUrl"):
+                step = "validating logo URL"
                 logo_url = urljoin(self.api_url + "/", event["logoUrl"])
                 # Only send the API key to the configured API's origin.
                 if urlsplit(logo_url)[:2] != urlsplit(self.api_url)[:2]:
                     raise ValueError("Logo link must belong to the configured API")
+                step = "downloading logo"
                 content = self._get(logo_url, MAX_LOGO_BYTES, 30)
+                step = "preparing logo image"
                 with Image.open(io.BytesIO(content)) as source:
                     logo = prepare_logo(source)
+            step = "writing event metadata"
             json_tmp = self.json_path.with_suffix(".json.tmp")
             json_tmp.write_text(json.dumps(event, ensure_ascii=False), encoding="utf-8")
             if logo is not None:
+                step = "saving prepared logo"
                 logo_tmp = self.logo_path.with_suffix(".png.tmp")
                 logo.save(logo_tmp, format="PNG")
                 os.replace(logo_tmp, self.logo_path)
             else:
+                step = "removing previous logo"
                 self.logo_path.unlink(missing_ok=True)
+            step = "committing event metadata"
             os.replace(json_tmp, self.json_path)
             self.logs.info("Cached branding for event %s", event["eventId"])
-        except Exception:
-            self.logs.warning("Could not refresh event branding; will retry next time online")
+        except Exception as error:
+            self.logs.warning(
+                "Could not refresh event branding while %s: %s; will retry next time online",
+                step, _error_summary(error),
+            )
