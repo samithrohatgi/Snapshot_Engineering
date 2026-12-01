@@ -145,7 +145,7 @@ Logo downloads have a 30-second timeout and a 10 MB limit. The logo is flattened
 onto white, shrunk to at most 384 dots without enlarging small images, dithered,
 and centered on a 576-dot canvas.
 
-Each receipt prints the logo, event name, photo, message, and a QR code
+Each receipt prints the logo, event name, date, photo, message, and a QR code
 linking to the photo in the event gallery, followed by one cut. Unsupported text characters and printer control
 characters are removed. Network or logo download failures retain the previous
 cached event for offline printing; without a cache the receipt is photo-only.

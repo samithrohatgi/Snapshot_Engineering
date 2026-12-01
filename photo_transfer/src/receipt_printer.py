@@ -2,6 +2,7 @@
 
 import logging
 import sys
+from datetime import date
 from pathlib import Path
 import unicodedata
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
@@ -96,11 +97,16 @@ class ReceiptPrinter:
         printer.image(logo)
         printer.ln(SPACER_LINES)
       name = clean(event.get("name"))
+      event_date = format_date(clean(event.get("date")))
       if name:
         printer.set(align="center", bold=True, double_width=True, double_height=True)
         printer.text(name + "\n")
         printer.set(align="center", bold=False, normal_textsize=True)
-        # After the size reset, so the gap is one normal-height line.
+      if event_date:
+        # Normal size, half the title's, directly under it with no gap.
+        printer.text(event_date + "\n")
+      if name or event_date:
+        # One gap below the title block; after the size reset, so it's one normal-height line.
         printer.ln(SPACER_LINES)
       printer.image(bitmap)
       printer.ln(SPACER_LINES)
@@ -159,6 +165,15 @@ class ReceiptPrinter:
       return False
 
     return True
+
+
+def format_date(value):
+  """"2026-12-05" -> "Dec 5, 2026"; anything that isn't an ISO date is returned as is."""
+  try:
+    parsed = date.fromisoformat(value)
+  except (TypeError, ValueError):
+    return value
+  return f"{parsed:%b} {parsed.day}, {parsed.year}"
 
 
 def photo_gallery_url(gallery_url, image_id):
