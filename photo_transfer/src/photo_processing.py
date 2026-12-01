@@ -30,7 +30,7 @@ TARGET_STD = 65
 MAX_GAIN = 2.0
 
 # Dither grid size: each dithered pixel prints as an N x N block of dots.
-DITHER_PIXEL_SIZE = 1
+DITHER_PIXEL_SIZE = 2
 
 # Error diffusion kernels as (dx, dy, weight) offsets from the current pixel.
 # Each pixel's rounding error is pushed onto neighbors not yet visited.
