@@ -101,8 +101,8 @@ class ReceiptPrinter:
       if message:
         printer.text(message + "\n")
       if qr_url:
-        # Rendered as an image so any printer works; a 150-char URL is 408 of 576 dots wide.
-        printer.qr(qr_url, ec=QR_ECLEVEL_M, size=8, native=False, center=True)
+        # Rendered as an image so any printer works; a 165-char URL is 275 of 576 dots (~34 mm) wide.
+        printer.qr(qr_url, ec=QR_ECLEVEL_M, size=5, native=False, center=True)
 
     return self._print(job)
 
