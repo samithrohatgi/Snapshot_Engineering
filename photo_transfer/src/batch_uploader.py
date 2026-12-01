@@ -36,7 +36,12 @@ class BatchUploader:
                 continue
             
             else:
-                self.logs.info("Uploaded %s; keeping local photo", photo.name)
+                try:
+                    self.batch.delete_photo(photo)
+                except OSError:
+                    self.logs.exception("Uploaded %s but could not delete local photo", photo.name)
+                else:
+                    self.logs.info("Uploaded and deleted local photo %s", photo.name)
 
 
 

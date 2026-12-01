@@ -117,8 +117,9 @@ python -c "import logging; logging.basicConfig(level=logging.INFO); from src.bat
 
 Check the S3 console under `snapshot-photo/images/testing/` to confirm the upload.
 No files are uploaded if `photos/` is empty or contains no `.jpg` files.
-Local photos are currently retained after upload for testing, so subsequent runs
-upload them again. Automatic deletion after upload is not currently enabled.
+Local photos are deleted only after their upload succeeds. Failed uploads remain
+on the SD card for retry. If local deletion fails, the error is logged and the
+file may be uploaded again on the next run.
 
 `python -m src.main` runs the full Raspberry Pi workflow and requires its camera,
 LED dependencies, and configured Wi-Fi network.

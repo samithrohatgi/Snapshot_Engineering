@@ -64,7 +64,11 @@ def test_upload_success(uploader, photos, mock_s3):
     )
 
     assert client.upload_file.call_count == 2
-    assert all(photo.exists() for photo in photos)
+    assert all(not photo.exists() for photo in photos)
+
+    # A second pass must not upload completed photos again.
+    uploader.upload()
+    assert client.upload_file.call_count == 2
 
 
 def test_empty_batch(uploader, photos, mock_s3):
@@ -123,8 +127,8 @@ def test_failed_upload(
     # Failed photo remains on disk for retry
     assert failed_photo.exists()
 
-    # Successful photos are retained during testing.
-    assert successful_photo.exists()
+    # Only confirmed successful uploads are deleted.
+    assert not successful_photo.exists()
 
     # Failure was logged
     assert "UPLOAD FAILED" in caplog.text
