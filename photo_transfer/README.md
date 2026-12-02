@@ -6,15 +6,17 @@ The project is being developed with mock components so that functionality can be
 
 ## Project Overview
 
-This application is part of a larger Raspberry Pi photo booth system. A separate component handles capturing photos through a camera module when a physical button is pressed.
+This application is part of a larger Raspberry Pi photo booth system. Its main
+entry point captures photos through a camera module, prints receipts, and uploads
+saved photos. It supports single-run, keyboard, and GPIO button triggers.
 
 This project is responsible for managing those photos after capture, ensuring they are reliably uploaded to Amazon S3.
 
 ### Intended Workflow
 
-1. The Raspberry Pi boots and automatically starts the uploader.
-2. A separate camera application captures photos and saves them locally.
-3. The uploader periodically checks for internet connectivity through `UCLA_WEB`.
+1. The Raspberry Pi boots and starts the GPIO listener when the service is installed.
+2. A button press captures a photo locally and prints its receipt.
+3. Each cycle checks whether the configured Wi-Fi SSID is connected.
 4. When connectivity is available, the uploader identifies pending photos.
 5. Pending photos are uploaded to an Amazon S3 bucket over HTTPS.
 6. Each local photo is deleted only after its upload is confirmed successful.
@@ -155,8 +157,84 @@ trigger another logo download.
 To verify on hardware, create an event with a transparent PNG logo, run the
 script, and check both cache files and the printed receipt. Disconnect Wi-Fi
 and run again to check cached printing. Reconnect and switch the current event
-to check that the branding updates. The current main script still captures one
-photo per run; button-driven continuous operation is separate work.
+to check that the branding updates.
+
+### Button and keyboard triggers
+
+Run from `photo_transfer/`:
+
+```bash
+python3 -m src.main --trigger once      # one cycle (also the default)
+python3 -m src.main --trigger keyboard  # Enter for each cycle; Ctrl+C to stop
+python3 -m src.main --trigger gpio      # wait for physical button presses
+```
+
+Keyboard mode still uses the real camera, printer, and uploader. The automated
+tests mock these devices so no Pi or AWS access is needed for tests.
+Camera, printer, and uploader are initialized once per process. A cycle captures
+a photo, prints a receipt, checks the configured Wi-Fi SSID, and attempts pending
+uploads. This SSID check does not prove internet or DNS availability. Upload
+failures leave photos on disk for the next cycle; retries occur on the next
+trigger, not on an idle timer. Printing uses cached branding before the network
+check. Network calls and SDK retries can keep a cycle busy for some time.
+
+On the Pi, install the updated requirements into its virtual environment:
+
+```bash
+python3 -m pip install -r requirements.txt
+```
+
+Set `BUTTON_GPIO` in `.env` only after confirming the wiring. This must be a
+**BCM GPIO number**, not a physical header pin number. There is no default pin;
+missing or invalid settings fail before camera/network initialization.
+Set `BUTTON_PULL=up` for a normally open button between GPIO and GND (default),
+or `BUTTON_PULL=down` for a normally open button between GPIO and 3.3V.
+Never apply 5V to a GPIO input. Confirm whether any external board already
+provides pull resistors before using these internal-pull configurations.
+The old `button_integration/photo_button.py` uses BOARD numbering and a pull-down;
+do not copy its pin number directly into `BUTTON_GPIO` or run both listeners.
+See the [GPIO Zero button documentation](https://gpiozero.readthedocs.io/en/stable/api_input.html).
+
+GPIO mode uses 50 ms software debounce. It waits for release before accepting
+each new press, including at startup. Holding the button does not repeat.
+Presses during capture, printing, or upload are discarded; a button still held
+when the cycle finishes must be released and pressed again. Cycles run on the
+main thread without a press queue. Recoverable cycle failures are logged and
+the listener waits for the next press. Ctrl+C and SIGTERM unwind the GPIO context
+and release the pin. A forced kill or power loss cannot perform cleanup.
+
+Before enabling boot startup, verify on hardware: idle without capture, one
+capture per press, long holds, rapid presses, presses during printing/upload,
+offline capture/printing, retained failed uploads, retry on a later press, and
+clean exit with Ctrl+C. Check that the configured GPIO backend is supported by
+the Pi OS and that the `snapshot` user can access GPIO, camera, and USB printer.
+
+### Start the GPIO listener at boot
+
+`deploy/snapshot-booth.service` is prepared for user `snapshot` and the checkout
+at `/home/snapshot/Snapshot_Engineering`. Adjust its user and absolute paths if
+needed. The service uses the virtual environment directly and the application
+loads `.env`; shell activation is unnecessary. Confirm the GPIO settings and
+manual hardware checks first, then install it on the Pi:
+
+```bash
+sudo cp deploy/snapshot-booth.service /etc/systemd/system/snapshot-booth.service
+sudo systemctl daemon-reload
+sudo systemctl enable --now snapshot-booth.service
+systemctl status snapshot-booth.service
+journalctl -u snapshot-booth.service -f
+```
+
+To stop the listener before running manual tests:
+
+```bash
+sudo systemctl stop snapshot-booth.service
+```
+
+Disable boot startup with `sudo systemctl disable --now snapshot-booth.service`.
+The service restarts after an unexpected process failure; recovered cycle errors
+leave the existing listener running. It can start offline, using cached branding.
+See [systemd service documentation](https://www.freedesktop.org/software/systemd/man/latest/systemd.service.html).
 
 ### 5. Run Tests
 

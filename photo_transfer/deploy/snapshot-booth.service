@@ -1,0 +1,16 @@
+[Unit]
+Description=Snapshot photo booth button listener
+After=network.target
+
+[Service]
+Type=simple
+User=snapshot
+WorkingDirectory=/home/snapshot/Snapshot_Engineering/photo_transfer
+ExecStart=/home/snapshot/Snapshot_Engineering/photo_transfer/.venv/bin/python -u -m src.main --trigger gpio
+Restart=on-failure
+RestartSec=5
+KillSignal=SIGTERM
+TimeoutStopSec=30
+
+[Install]
+WantedBy=multi-user.target
