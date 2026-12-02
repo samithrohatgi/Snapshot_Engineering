@@ -52,7 +52,7 @@ def test_upload_success(uploader, photos, mock_s3):
         call(
             Filename=str(photo),
             Bucket="test-photo-bucket",
-            Key=f"images/testing/{photo.name}"
+            Key=f"images/inbox/{photo.name}"
         )
         for photo in photos
     ]

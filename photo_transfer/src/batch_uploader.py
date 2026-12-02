@@ -25,7 +25,7 @@ class BatchUploader:
                 self.client.upload_file(
                     Filename=str(photo),
                     Bucket=self.bucket,
-                    Key=f"images/testing/{photo.name}",
+                    Key=f"images/inbox/{photo.name}",
                 )
             
             except (S3UploadFailedError, BotoCoreError, ClientError):

@@ -106,7 +106,7 @@ variables take precedence over values in `.env`.
 
 Confirm that the `snapshot-photo` bucket is in `us-east-2`, or update the region
 in `src/batch_uploader.py`. The credentials need `s3:PutObject` permission for
-`arn:aws:s3:::snapshot-photo/images/testing/*`.
+`arn:aws:s3:::snapshot-photo/images/inbox/*`.
 
 To test without Raspberry Pi camera or Wi-Fi dependencies, place a disposable
 `.jpg` file in `photos/` and run this from the `photo_transfer` directory:
@@ -115,7 +115,7 @@ To test without Raspberry Pi camera or Wi-Fi dependencies, place a disposable
 python -c "import logging; from dotenv import load_dotenv; load_dotenv(); logging.basicConfig(level=logging.INFO); from src.batch_uploader import BatchUploader; from src.photo_store import PhotoStore; from src.constants import BUCKET; BatchUploader(PhotoStore('photos'), BUCKET).upload()"
 ```
 
-Check the S3 console under `snapshot-photo/images/testing/` to confirm the upload.
+Check the S3 console under `snapshot-photo/images/inbox/` to confirm the upload.
 No files are uploaded if `photos/` is empty or contains no `.jpg` files.
 Local photos are deleted only after their upload succeeds. Failed uploads remain
 on the SD card for retry. If local deletion fails, the error is logged and the
