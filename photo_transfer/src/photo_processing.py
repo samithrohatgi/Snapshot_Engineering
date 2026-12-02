@@ -16,7 +16,7 @@ from math import ceil
 import numpy as np
 from PIL import Image, ImageOps
 
-from .constants import LOGO_MAX_WIDTH, PRINT_WIDTH_PX
+from .constants import LOGO_MAX_WIDTH, PRINT_WIDTH_PX, WATERMARK_WIDTH
 
 # Exposure targets on the 0-255 scale. Every photo is shifted and scaled so
 # its center brightness and contrast (standard deviation) approach these
@@ -69,6 +69,20 @@ def prepare_logo(source, max_width=LOGO_MAX_WIDTH, width=PRINT_WIDTH_PX):
   if img.width > limit:
     img = img.resize((limit, max(1, round(img.height * limit / img.width))), Image.LANCZOS)
   img = img.convert("1")
+  canvas = Image.new("1", (width, img.height), 1)
+  canvas.paste(img, ((width - img.width) // 2, 0))
+  return canvas
+
+
+def prepare_watermark(source, target_width=WATERMARK_WIDTH, width=PRINT_WIDTH_PX):
+  """Solid black logo with no background: crop to the drawing, scale, threshold, center."""
+  img = source.convert("RGBA")
+  img = Image.alpha_composite(Image.new("RGBA", img.size, "white"), img).convert("L")
+  # Every non-white color (black ink and the blue accents) prints solid black.
+  ink = img.point(lambda value: 255 if value < 200 else 0)
+  img = img.crop(ink.getbbox() or (0, 0, *img.size))
+  img = img.resize((target_width, max(1, round(img.height * target_width / img.width))), Image.LANCZOS)
+  img = img.point(lambda value: 0 if value < 200 else 255).convert("1", dither=Image.Dither.NONE)
   canvas = Image.new("1", (width, img.height), 1)
   canvas.paste(img, ((width - img.width) // 2, 0))
   return canvas
