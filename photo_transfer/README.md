@@ -239,6 +239,37 @@ the Pi OS and that the `snapshot` user can access GPIO, camera, and USB printer.
 
 ### Start the GPIO listener at boot
 
+The Python GPIO booth also listens for shutdown presses on `SHUTDOWN_GPIO = 18`
+(physical pin 12). Connect that button to GND. A press requests
+`sudo -n /usr/sbin/shutdown now` from a GPIO callback, including while the camera,
+printer, or uploader is busy. The booth must be running for this button to work.
+Presses and command failures appear in timestamped terminal logs. Repeated
+presses after an accepted request do not submit more shutdown commands.
+
+Remove any earlier `dtoverlay=gpio-shutdown,...` line from
+`/boot/firmware/config.txt`, then reboot, so Python can claim the pin.
+The LED data pin has moved to GPIO 21 (physical pin 40); move its data wire there
+and stop older LED scripts that still use GPIO 18.
+
+For the `snapshot` account, grant only the required command permission:
+
+```bash
+command -v shutdown  # Confirm /usr/sbin/shutdown; adjust command/rule if different
+sudo visudo -f /etc/sudoers.d/snapshot-shutdown
+```
+
+Add the rule from `deploy/snapshot-shutdown.sudoers`:
+
+```sudoers
+snapshot ALL=(root) NOPASSWD: /usr/sbin/shutdown now
+```
+
+Save, then run `sudo visudo -c` to validate the configuration. A successful
+request starts OS shutdown; wait for shutdown to finish before removing power.
+An SSH disconnect or the Python acceptance message alone does not confirm that
+shutdown is complete. A button whose signal never changes still needs its
+wiring corrected; Python does not fix missing electrical contact.
+
 `deploy/snapshot-booth.service` is prepared for user `snapshot` and the checkout
 at `/home/snapshot/Snapshot_Engineering`. Adjust its user and absolute paths if
 needed. The service uses the virtual environment directly and the application

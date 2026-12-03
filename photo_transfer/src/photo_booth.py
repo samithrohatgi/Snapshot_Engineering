@@ -23,6 +23,8 @@ from .constants import (
     PRINTER_VENDOR_ID,
     SYSTEM,
     SYNC_INTERVAL_SECONDS,
+    SHUTDOWN_GPIO,
+    SHUTDOWN_PULL_UP,
 )
 from .current_event import CurrentEvent
 from .network_checker import NetworkChecker
@@ -30,6 +32,7 @@ from .photo_store import PhotoStore
 from .photo_taker import PhotoTaker
 from .receipt_printer import ReceiptPrinter
 from .triggers import ButtonTrigger, listen_keyboard
+from .shutdown_button import ShutdownButton
 
 
 logs = logging.getLogger(__name__)
@@ -43,6 +46,9 @@ class PhotoBooth:
             raise ValueError(f"Unknown trigger: {trigger}")
         self.trigger = trigger
         self.button = ButtonTrigger(BUTTON_GPIO, BUTTON_PULL_UP) if trigger == "gpio" else None
+        if self.button is not None and BUTTON_GPIO == SHUTDOWN_GPIO:
+            raise ValueError("BUTTON_GPIO and SHUTDOWN_GPIO must use different pins")
+        self.shutdown_button = ShutdownButton(SHUTDOWN_GPIO, SHUTDOWN_PULL_UP) if trigger == "gpio" else None
         self._photo_lock = threading.Lock()
         self._branding = (None, None)
         self._camera_seconds = CAMERA_CAPTURE_ESTIMATE_SECONDS
@@ -52,7 +58,10 @@ class PhotoBooth:
         previous = signal.signal(signal.SIGTERM, self._stop)
         try:
             # Open GPIO first so wiring/backend errors precede device or network work.
-            with self.button if self.button is not None else nullcontext():
+            with (
+                self.button if self.button is not None else nullcontext(),
+                self.shutdown_button if self.shutdown_button is not None else nullcontext(),
+            ):
                 self._initialize_devices()
                 if self.trigger == "once":
                     self._refresh_event()

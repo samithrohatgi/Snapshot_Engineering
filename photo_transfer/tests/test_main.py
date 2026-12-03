@@ -3,7 +3,7 @@ import signal
 import sys
 import threading
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import MagicMock, Mock
 
 import pytest
 from PIL import Image
@@ -14,6 +14,7 @@ from src.background_sync import BackgroundSync
 
 
 def setup_app(monkeypatch):
+    monkeypatch.setattr(photo_booth, "ShutdownButton", Mock(return_value=MagicMock()))
     monkeypatch.setattr(photo_booth, "CAPTURE_TARGET_SECONDS", 0)
     monkeypatch.setattr(app, "configure_logging", Mock())
     monkeypatch.setattr(photo_booth, "BUTTON_GPIO", 17)
@@ -103,7 +104,20 @@ def test_gpio_cleanup_and_signal_restoration(monkeypatch, pull, shutdown):
     app.main([])
     opener.assert_called_once_with(17, pull_up=pull, bounce_time=0.05)
     resource.close.assert_called_once()
+    photo_booth.ShutdownButton.assert_called_once_with(photo_booth.SHUTDOWN_GPIO, photo_booth.SHUTDOWN_PULL_UP)
+    photo_booth.ShutdownButton.return_value.__exit__.assert_called_once()
     assert signal.getsignal(signal.SIGTERM) == previous
+
+
+def test_shutdown_gpio_failure_closes_photo_button_before_initialization(monkeypatch):
+    setup_app(monkeypatch)
+    button = Mock()
+    monkeypatch.setitem(sys.modules, "gpiozero", SimpleNamespace(Button=Mock(return_value=button)))
+    photo_booth.ShutdownButton.return_value.__enter__.side_effect = OSError("shutdown pin busy")
+    with pytest.raises(OSError, match="shutdown pin busy"):
+        app.main([])
+    button.close.assert_called_once()
+    photo_booth.CurrentEvent.assert_not_called()
 
 
 def test_gpio_open_failure_prevents_device_initialization_and_restores_signal(monkeypatch):

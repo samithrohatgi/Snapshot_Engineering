@@ -2,7 +2,7 @@ import time
 from rpi_ws281x import PixelStrip, Color, ws
 
 LED_COUNT  = 30          # originally 144 changed for testing
-LED_PIN    = 18
+LED_PIN    = 21          # GPIO18 is reserved for the shutdown button
 BRIGHTNESS = 60          # 0-255, keep low while testing
 
 FLASH_EVERY = 10.0       # seconds between flash sequences
