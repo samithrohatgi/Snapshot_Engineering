@@ -9,7 +9,7 @@ NETWORK = "samith’s iphone"
 SYSTEM = "Pi"
 BUCKET = "snapshot-photo"
 
-BUTTON_GPIO = 17          # Set to the wired BCM GPIO number (0-27), not a header pin
+BUTTON_GPIO = 22          # Set to the wired BCM GPIO number (0-27), not a header pin
 BUTTON_PULL_UP = True       # True: button to GND; False: button to 3.3V
 SHUTDOWN_GPIO = 18          # Physical pin 12; button to GND
 SHUTDOWN_PULL_UP = True
