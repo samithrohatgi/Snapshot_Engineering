@@ -54,3 +54,20 @@ def test_interrupt_releases_shutdown_gpio(hardware):
             raise KeyboardInterrupt
     button.close.assert_called_once()
     command.assert_not_called()
+
+
+def test_real_gpiozero_edge_triggers_shutdown_callback(monkeypatch):
+    gpiozero = pytest.importorskip("gpiozero")
+    from gpiozero.pins.mock import MockFactory
+
+    factory = MockFactory()
+    monkeypatch.setattr(gpiozero.Device, "pin_factory", factory)
+    command = Mock()
+    monkeypatch.setattr(shutdown_button.subprocess, "run", command)
+    with shutdown_button.ShutdownButton(19):
+        pin = factory.pin(19)
+        assert pin.state is True
+        command.assert_not_called()
+        pin.drive_low()  # Real GPIO Zero event dispatch; do not invoke the callback directly.
+        command.assert_called_once()
+    factory.close()

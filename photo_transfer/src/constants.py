@@ -9,9 +9,9 @@ NETWORK = "samith’s iphone"
 SYSTEM = "Pi"
 BUCKET = "snapshot-photo"
 
-BUTTON_GPIO = 3          # Set to the wired BCM GPIO number (0-27), not a header pin
+BUTTON_GPIO = 22          # Set to the wired BCM GPIO number (0-27), not a header pin
 BUTTON_PULL_UP = True       # True: button to GND; False: button to 3.3V
-SHUTDOWN_GPIO = 19          # Physical pin 12; button to GND
+SHUTDOWN_GPIO = 3          # Physical pin 12; button to GND
 SHUTDOWN_PULL_UP = True
 CAPTURE_TARGET_SECONDS = 4.0       # Approximate trigger-to-saved-photo time, including capture
 CAMERA_CAPTURE_ESTIMATE_SECONDS = 2.0  # Initial estimate; updated after each successful capture
