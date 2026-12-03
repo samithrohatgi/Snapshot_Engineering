@@ -164,7 +164,8 @@ to check that the branding updates.
 Run from `photo_transfer/`:
 
 ```bash
-python3 -m src.main --trigger once      # one cycle (also the default)
+python3 -m src.main                    # wait for physical button presses (default)
+python3 -m src.main_once               # take one photo, print, and try uploads
 python3 -m src.main --trigger keyboard  # Enter for each cycle; Ctrl+C to stop
 python3 -m src.main --trigger gpio      # wait for physical button presses
 ```
@@ -184,11 +185,11 @@ On the Pi, install the updated requirements into its virtual environment:
 python3 -m pip install -r requirements.txt
 ```
 
-Set `BUTTON_GPIO` in `.env` only after confirming the wiring. This must be a
-**BCM GPIO number**, not a physical header pin number. There is no default pin;
-missing or invalid settings fail before camera/network initialization.
-Set `BUTTON_PULL=up` for a normally open button between GPIO and GND (default),
-or `BUTTON_PULL=down` for a normally open button between GPIO and 3.3V.
+Set `BUTTON_GPIO` in `src/constants.py` only after confirming the wiring. This must be a
+**BCM GPIO number**, not a physical header pin number. The configured pin is `BUTTON_GPIO = 17`;
+invalid settings fail before camera/network initialization.
+Set `BUTTON_PULL_UP = True` in `src/constants.py` for a normally open button between GPIO and GND (default),
+or `BUTTON_PULL_UP = False` for a normally open button between GPIO and 3.3V.
 Never apply 5V to a GPIO input. Confirm whether any external board already
 provides pull resistors before using these internal-pull configurations.
 The old `button_integration/photo_button.py` uses BOARD numbering and a pull-down;

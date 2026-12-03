@@ -1,7 +1,6 @@
 """Sequential photo triggers; hardware imports are only needed in GPIO mode."""
 
 import logging
-import os
 
 
 class ButtonTrigger:
@@ -11,23 +10,13 @@ class ButtonTrigger:
     """
 
     def __init__(self, pin: int, pull_up: bool = True):
-        if not 0 <= pin <= 27:
-            raise ValueError("Set BUTTON_GPIO in .env to a BCM GPIO number (0-27), not a physical header number")
+        if type(pin) is not int or not 0 <= pin <= 27:
+            raise ValueError("Set BUTTON_GPIO in constants.py to a BCM GPIO number (0-27), not a physical header number")
+        if type(pull_up) is not bool:
+            raise ValueError("BUTTON_PULL_UP in constants.py must be True or False")
         self.pin = pin
         self.pull_up = pull_up
         self._button = None
-
-    @classmethod
-    def from_env(cls):
-        """Read and validate the button wiring configuration before opening GPIO."""
-        try:
-            pin = int(os.environ.get("BUTTON_GPIO", ""))
-        except ValueError as error:
-            raise ValueError("Set BUTTON_GPIO in .env to a BCM GPIO number (0-27), not a physical header number") from error
-        pull = os.environ.get("BUTTON_PULL", "up").lower()
-        if pull not in ("up", "down"):
-            raise ValueError("BUTTON_PULL must be up or down")
-        return cls(pin, pull_up=pull == "up")
 
     def __enter__(self):
         if self._button is not None:

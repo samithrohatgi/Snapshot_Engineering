@@ -11,6 +11,8 @@ from src import photo_booth
 
 
 def setup_app(monkeypatch):
+    monkeypatch.setattr(photo_booth, "BUTTON_GPIO", 17)
+    monkeypatch.setattr(photo_booth, "BUTTON_PULL_UP", True)
     objects = {}
     for name in ("CurrentEvent", "PhotoStore", "NetworkChecker", "BatchUploader", "PhotoTaker", "ReceiptPrinter"):
         instance = Mock()
@@ -28,7 +30,7 @@ def test_env_loaded_before_fetch_and_receipt_uses_cache(monkeypatch):
     objects["PhotoTaker"].take_photo.return_value = "photo.jpg"
     objects["NetworkChecker"].poll.return_value = True
     events.refresh_event.side_effect = lambda: app.load_dotenv.assert_called_once()
-    app.main([])
+    app.main(["--trigger", "once"])
     assert events.refresh_event.call_count == 2
     objects["ReceiptPrinter"].print_receipt.assert_called_once_with("photo.jpg", event, events.logo_path)
     objects["BatchUploader"].upload.assert_called_once()
@@ -40,15 +42,15 @@ def test_event_and_network_failures_do_not_prevent_printing(monkeypatch):
     objects["CurrentEvent"].load_event.return_value = None
     objects["PhotoTaker"].take_photo.return_value = "photo.jpg"
     objects["NetworkChecker"].poll.side_effect = subprocess.TimeoutExpired("nmcli", 5)
-    app.main([])
+    app.main(["--trigger", "once"])
     objects["ReceiptPrinter"].print_receipt.assert_called_once()
     objects["BatchUploader"].upload.assert_not_called()
 
 
-@pytest.mark.parametrize("pin", ["", "unknown", "-1", "28"])
+@pytest.mark.parametrize("pin", [None, "unknown", -1, 28, True])
 def test_gpio_requires_valid_pin_before_initialization(monkeypatch, pin):
     objects = setup_app(monkeypatch)
-    monkeypatch.setenv("BUTTON_GPIO", pin)
+    monkeypatch.setattr(photo_booth, "BUTTON_GPIO", pin)
     with pytest.raises(SystemExit) as error:
         app.main(["--trigger", "gpio"])
     assert error.value.code == 2
@@ -58,8 +60,7 @@ def test_gpio_requires_valid_pin_before_initialization(monkeypatch, pin):
 
 def test_invalid_pull_is_rejected(monkeypatch):
     setup_app(monkeypatch)
-    monkeypatch.setenv("BUTTON_GPIO", "17")
-    monkeypatch.setenv("BUTTON_PULL", "invalid")
+    monkeypatch.setattr(photo_booth, "BUTTON_PULL_UP", "invalid")
     with pytest.raises(SystemExit):
         app.main(["--trigger", "gpio"])
     photo_booth.CurrentEvent.assert_not_called()
@@ -75,12 +76,14 @@ def test_keyboard_initializes_once_and_recovers_after_failed_cycle(monkeypatch):
     objects["ReceiptPrinter"].print_receipt.assert_called_once()
 
 
-@pytest.mark.parametrize("pull,expected", [("up", True), ("down", False)])
+@pytest.mark.parametrize("pull", [True, False])
 @pytest.mark.parametrize("shutdown", ["interrupt", "sigterm"])
-def test_gpio_cleanup_and_signal_restoration(monkeypatch, pull, expected, shutdown):
+def test_gpio_cleanup_and_signal_restoration(monkeypatch, pull, shutdown):
     setup_app(monkeypatch)
-    monkeypatch.setenv("BUTTON_GPIO", "17")
-    monkeypatch.setenv("BUTTON_PULL", pull)
+    # Legacy environment settings must not override the hardware constants.
+    monkeypatch.setenv("BUTTON_GPIO", "invalid")
+    monkeypatch.setenv("BUTTON_PULL", "invalid")
+    monkeypatch.setattr(photo_booth, "BUTTON_PULL_UP", pull)
     resource = Mock()
     opener = Mock(return_value=resource)
     monkeypatch.setitem(sys.modules, "gpiozero", SimpleNamespace(Button=opener))
@@ -92,16 +95,14 @@ def test_gpio_cleanup_and_signal_restoration(monkeypatch, pull, expected, shutdo
         raise KeyboardInterrupt
 
     resource.wait_for_press.side_effect = press
-    app.main(["--trigger", "gpio"])
-    opener.assert_called_once_with(17, pull_up=expected, bounce_time=0.05)
+    app.main([])
+    opener.assert_called_once_with(17, pull_up=pull, bounce_time=0.05)
     resource.close.assert_called_once()
     assert signal.getsignal(signal.SIGTERM) == previous
 
 
 def test_gpio_open_failure_prevents_device_initialization_and_restores_signal(monkeypatch):
     setup_app(monkeypatch)
-    monkeypatch.setenv("BUTTON_GPIO", "17")
-    monkeypatch.setenv("BUTTON_PULL", "up")
     factory = Mock(side_effect=OSError("GPIO unavailable"))
     monkeypatch.setitem(sys.modules, "gpiozero", SimpleNamespace(Button=factory))
     previous = signal.getsignal(signal.SIGTERM)
@@ -115,8 +116,6 @@ def test_gpio_open_failure_prevents_device_initialization_and_restores_signal(mo
 
 def test_device_initialization_failure_closes_gpio_and_restores_signal(monkeypatch):
     setup_app(monkeypatch)
-    monkeypatch.setenv("BUTTON_GPIO", "17")
-    monkeypatch.setenv("BUTTON_PULL", "up")
     button = Mock()
     monkeypatch.setitem(sys.modules, "gpiozero", SimpleNamespace(Button=Mock(return_value=button)))
     photo_booth.PhotoTaker.side_effect = OSError("camera unavailable")
@@ -136,7 +135,7 @@ def test_once_capture_failure_propagates_and_restores_signal(monkeypatch):
     previous = signal.getsignal(signal.SIGTERM)
 
     with pytest.raises(OSError, match="capture failed"):
-        app.main([])
+        app.main(["--trigger", "once"])
 
     objects["ReceiptPrinter"].print_receipt.assert_not_called()
     objects["BatchUploader"].upload.assert_not_called()

@@ -8,6 +8,8 @@ import subprocess
 from .batch_uploader import BatchUploader
 from .constants import (
     BUCKET,
+    BUTTON_GPIO,
+    BUTTON_PULL_UP,
     NETWORK,
     PHOTO_DIRECTORY,
     PRINTER_PRODUCT_ID,
@@ -32,7 +34,7 @@ class PhotoBooth:
         if trigger not in ("once", "keyboard", "gpio"):
             raise ValueError(f"Unknown trigger: {trigger}")
         self.trigger = trigger
-        self.button = ButtonTrigger.from_env() if trigger == "gpio" else None
+        self.button = ButtonTrigger(BUTTON_GPIO, BUTTON_PULL_UP) if trigger == "gpio" else None
 
     def run(self):
         previous = signal.signal(signal.SIGTERM, self._stop)
