@@ -1,6 +1,7 @@
 """Background LED animations for the photo transfer application."""
 
 import threading
+import time
 from queue import Empty, SimpleQueue
 
 from rpi_ws281x import Color, PixelStrip, ws
@@ -121,7 +122,18 @@ class IdleLights:
             if self._stop_event.wait(FLASH_OFF):
                 return
 
-if __name__ == "__main__":
+def main():
+    """Run the idle animation until Ctrl+C, then turn off the LEDs."""
     lights = IdleLights()
-    while True:
+    try:
         lights.idle()
+        while True:
+            time.sleep(1)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        lights.stop()
+
+
+if __name__ == "__main__":
+    main()
