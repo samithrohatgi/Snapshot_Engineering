@@ -14,6 +14,7 @@ from src.background_sync import BackgroundSync
 
 
 def setup_app(monkeypatch):
+    monkeypatch.setattr(app, "configure_logging", Mock())
     monkeypatch.setattr(photo_booth, "BUTTON_GPIO", 17)
     monkeypatch.setattr(photo_booth, "BUTTON_PULL_UP", True)
     objects = {}

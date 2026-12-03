@@ -7,6 +7,7 @@ from src import main_once as app
 
 @pytest.mark.parametrize("online", [True, False])
 def test_main_runs_one_full_cycle_without_button_configuration(monkeypatch, online):
+    monkeypatch.setattr(app, "configure_logging", Mock())
     objects = {}
     for name in ("CurrentEvent", "PhotoStore", "NetworkChecker", "BatchUploader", "PhotoTaker", "ReceiptPrinter"):
         instance = Mock()
