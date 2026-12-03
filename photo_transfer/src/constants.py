@@ -11,6 +11,8 @@ BUCKET = "snapshot-photo"
 
 BUTTON_GPIO = 17          # Set to the wired BCM GPIO number (0-27), not a header pin
 BUTTON_PULL_UP = True       # True: button to GND; False: button to 3.3V
+CAPTURE_TARGET_SECONDS = 4.0       # Approximate trigger-to-saved-photo time, including capture
+CAMERA_CAPTURE_ESTIMATE_SECONDS = 2.0  # Initial estimate; updated after each successful capture
 SYNC_INTERVAL_SECONDS = 30  # Retry pending uploads in the background while idle
 
 LED_COUNT  = 35

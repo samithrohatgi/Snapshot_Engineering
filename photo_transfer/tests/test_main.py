@@ -14,6 +14,7 @@ from src.background_sync import BackgroundSync
 
 
 def setup_app(monkeypatch):
+    monkeypatch.setattr(photo_booth, "CAPTURE_TARGET_SECONDS", 0)
     monkeypatch.setattr(app, "configure_logging", Mock())
     monkeypatch.setattr(photo_booth, "BUTTON_GPIO", 17)
     monkeypatch.setattr(photo_booth, "BUTTON_PULL_UP", True)
@@ -253,3 +254,107 @@ def test_capture_uses_branding_snapshot_even_if_cache_file_is_removed(monkeypatc
     assert logo.size == (576, 20)
     assert logo.getpixel((0, 0)) == 255
     booth.sync.request.assert_called_once()
+
+
+class CaptureClock:
+    def __init__(self):
+        self.now = 0.0
+        self.waits = []
+
+    def monotonic(self):
+        return self.now
+
+    def sleep(self, seconds):
+        self.waits.append(seconds)
+        self.now += seconds
+
+
+@pytest.mark.parametrize("camera_seconds,expected_total", [(1, 3), (2, 4), (5, 7)])
+def test_capture_target_includes_camera_time(monkeypatch, camera_seconds, expected_total):
+    objects = setup_app(monkeypatch)
+    monkeypatch.setattr(photo_booth, "CAPTURE_TARGET_SECONDS", 4)
+    monkeypatch.setattr(photo_booth, "CAMERA_CAPTURE_ESTIMATE_SECONDS", 2)
+    clock = CaptureClock()
+    monkeypatch.setattr(photo_booth, "time", clock)
+    booth = photo_booth.PhotoBooth("keyboard")
+    booth._initialize_devices()
+    booth.sync = Mock()
+    printing_at = []
+
+    def take_photo():
+        clock.now += camera_seconds
+        return "photo.jpg"
+
+    objects["PhotoTaker"].take_photo.side_effect = take_photo
+    objects["ReceiptPrinter"].print_receipt.side_effect = lambda *args: printing_at.append(clock.now)
+
+    booth.capture()
+
+    assert clock.waits == [2]
+    assert printing_at == [expected_total]
+    assert booth._camera_seconds == camera_seconds
+
+
+def test_capture_target_adapts_and_excludes_printing_time(monkeypatch):
+    objects = setup_app(monkeypatch)
+    monkeypatch.setattr(photo_booth, "CAPTURE_TARGET_SECONDS", 4)
+    monkeypatch.setattr(photo_booth, "CAMERA_CAPTURE_ESTIMATE_SECONDS", 2)
+    clock = CaptureClock()
+    monkeypatch.setattr(photo_booth, "time", clock)
+    booth = photo_booth.PhotoBooth("keyboard")
+    booth._initialize_devices()
+    booth.sync = Mock()
+    durations = iter([1, 1])
+    printing_at = []
+
+    def take_photo():
+        clock.now += next(durations)
+        return "photo.jpg"
+
+    def print_receipt(*args):
+        printing_at.append(clock.now)
+        clock.now += 10  # Slow printing must not become the camera estimate.
+
+    objects["PhotoTaker"].take_photo.side_effect = take_photo
+    objects["ReceiptPrinter"].print_receipt.side_effect = print_receipt
+
+    booth.capture()
+    second_trigger = clock.now
+    booth.capture()
+
+    assert clock.waits == [2, 3]
+    assert printing_at[1] - second_trigger == 4
+
+
+def test_slow_camera_removes_wait_and_failures_do_not_change_estimate(monkeypatch):
+    objects = setup_app(monkeypatch)
+    monkeypatch.setattr(photo_booth, "CAPTURE_TARGET_SECONDS", 4)
+    clock = CaptureClock()
+    monkeypatch.setattr(photo_booth, "time", clock)
+    booth = photo_booth.PhotoBooth("keyboard")
+    booth._initialize_devices()
+    booth.sync = Mock()
+    booth._camera_seconds = 5
+    objects["PhotoTaker"].take_photo.return_value = None
+
+    booth.capture()
+
+    assert clock.waits == []
+    assert booth._camera_seconds == 5
+    objects["ReceiptPrinter"].print_receipt.assert_not_called()
+
+
+def test_countdown_accounts_for_elapsed_time_and_can_be_interrupted(monkeypatch):
+    setup_app(monkeypatch)
+    monkeypatch.setattr(photo_booth, "CAPTURE_TARGET_SECONDS", 4)
+    monkeypatch.setattr(photo_booth, "CAMERA_CAPTURE_ESTIMATE_SECONDS", 2)
+    clock = CaptureClock()
+    monkeypatch.setattr(photo_booth, "time", clock)
+    booth = photo_booth.PhotoBooth("keyboard")
+    clock.now = 1
+    booth._wait_for_capture(triggered_at=0)
+    assert clock.waits == [1]
+
+    clock.sleep = Mock(side_effect=KeyboardInterrupt)
+    with pytest.raises(KeyboardInterrupt):
+        booth._wait_for_capture(triggered_at=clock.now)

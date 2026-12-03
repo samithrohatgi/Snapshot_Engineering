@@ -186,6 +186,16 @@ remain on disk for retry. Photos are only selected for upload after printing
 finishes, and deleted only after confirmed upload success.
 `src.main_once` and `src.main --trigger once` retain synchronous one-shot behavior.
 
+Button and keyboard modes target approximately four seconds from trigger to the
+saved photo, then start printing immediately. `CAPTURE_TARGET_SECONDS` in
+`src/constants.py` sets the total budget, including camera time. The countdown
+subtracts the previous successful camera duration, initially estimated by
+`CAMERA_CAPTURE_ESTIMATE_SECONDS` (two seconds). Actual startup, exposure, and
+JPEG saving times vary, so the first shot or a sudden timing change can finish
+early or late. No extra wait is added after capture, and a camera slower than
+the target runs without a countdown. Logs report the actual trigger-to-photo
+duration. One-shot testing keeps its immediate-capture behavior.
+
 Terminal logs include local date/time to milliseconds, severity, thread, and
 module. Button/keyboard triggers, device initialization, capture, printing,
 Wi-Fi checks, branding refreshes, each upload/deletion, and shutdown are logged.

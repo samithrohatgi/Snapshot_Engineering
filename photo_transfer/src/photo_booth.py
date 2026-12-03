@@ -15,6 +15,8 @@ from .constants import (
     BUCKET,
     BUTTON_GPIO,
     BUTTON_PULL_UP,
+    CAMERA_CAPTURE_ESTIMATE_SECONDS,
+    CAPTURE_TARGET_SECONDS,
     NETWORK,
     PHOTO_DIRECTORY,
     PRINTER_PRODUCT_ID,
@@ -43,6 +45,7 @@ class PhotoBooth:
         self.button = ButtonTrigger(BUTTON_GPIO, BUTTON_PULL_UP) if trigger == "gpio" else None
         self._photo_lock = threading.Lock()
         self._branding = (None, None)
+        self._camera_seconds = CAMERA_CAPTURE_ESTIMATE_SECONDS
 
     def run(self):
         logs.info("Starting photo booth (trigger=%s)", self.trigger)
@@ -81,15 +84,25 @@ class PhotoBooth:
 
     def capture(self):
         """Capture and print locally; continuous modes sync on a separate thread."""
+        triggered_at = time.monotonic()
         try:
             # The worker only holds this lock to list files, never during network I/O.
             # A new JPEG cannot be selected for deletion until printing finishes.
             with self._photo_lock:
+                self._wait_for_capture(triggered_at)
                 started = time.monotonic()
                 logs.info("Taking photo")
                 photo = self.camera.take_photo()
-                logs.info("Camera finished in %.2f seconds", time.monotonic() - started)
+                finished = time.monotonic()
+                camera_seconds = finished - started
+                logs.info("Camera finished in %.2f seconds", camera_seconds)
                 if photo is not None:
+                    self._camera_seconds = camera_seconds
+                    total_seconds = finished - triggered_at
+                    logs.info("Trigger-to-saved-photo time: %.2f seconds", total_seconds)
+                    if self.trigger != "once" and total_seconds > CAPTURE_TARGET_SECONDS:
+                        logs.info("Capture exceeded %.2f-second target by %.2f seconds",
+                                  CAPTURE_TARGET_SECONDS, total_seconds - CAPTURE_TARGET_SECONDS)
                     logs.info("Photo saved: %s", photo)
                     if self.trigger == "once":
                         event, logo = self.events.load_event(), self.events.logo_path
@@ -111,6 +124,16 @@ class PhotoBooth:
             logs.info("Capture/print cycle ended")
         if self.trigger == "once":
             self._sync()
+
+    def _wait_for_capture(self, triggered_at):
+        """Budget the remaining countdown using the previous successful capture time."""
+        if self.trigger == "once":
+            return
+        remaining = CAPTURE_TARGET_SECONDS - (time.monotonic() - triggered_at) - self._camera_seconds
+        if remaining > 0:
+            logs.info("Waiting %.2f seconds for %.2f-second capture target (camera estimate %.2f seconds)",
+                      remaining, CAPTURE_TARGET_SECONDS, self._camera_seconds)
+            time.sleep(remaining)
 
     def _sync(self):
         started = time.monotonic()
