@@ -26,11 +26,13 @@ class ButtonTrigger:
         except ImportError as error:
             raise RuntimeError("GPIO mode requires gpiozero; install requirements.txt on the Pi") from error
         self._button = Button(self.pin, pull_up=self.pull_up, bounce_time=0.05)
+        logging.getLogger(__name__).info("Button opened on BCM GPIO %s (pull_up=%s)", self.pin, self.pull_up)
         return self
 
     def __exit__(self, exc_type, exc_value, traceback):
         try:
             self._button.close()
+            logging.getLogger(__name__).info("Button GPIO released")
         finally:
             self._button = None
 
@@ -43,6 +45,7 @@ class ButtonTrigger:
             self._button.wait_for_release()
             logging.getLogger(__name__).info("Ready for button press")
             self._button.wait_for_press()
+            logging.getLogger(__name__).info("Button press detected")
             run_safely(cycle)
 
 
@@ -56,10 +59,13 @@ def run_safely(cycle):
 
 def listen_keyboard(cycle):
     while True:
+        logging.getLogger(__name__).info("Ready: press Enter to take a photo (Ctrl+C to stop)")
         try:
-            input("Press Enter to take a photo (Ctrl+C to stop)... ")
+            input()
         except EOFError:
+            logging.getLogger(__name__).info("Keyboard input closed")
             return
+        logging.getLogger(__name__).info("Keyboard trigger received")
         run_safely(cycle)
 
 

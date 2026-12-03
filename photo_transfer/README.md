@@ -186,6 +186,13 @@ remain on disk for retry. Photos are only selected for upload after printing
 finishes, and deleted only after confirmed upload success.
 `src.main_once` and `src.main --trigger once` retain synchronous one-shot behavior.
 
+Terminal logs include local date/time to milliseconds, severity, thread, and
+module. Button/keyboard triggers, device initialization, capture, printing,
+Wi-Fi checks, branding refreshes, each upload/deletion, and shutdown are logged.
+Camera, printing, network checks, and uploads also report elapsed time. The
+`photo-sync` thread label distinguishes background network work from `MainThread`.
+`src.main_once` uses the same timestamp format.
+
 On the Pi, install the updated requirements into its virtual environment:
 
 ```bash
