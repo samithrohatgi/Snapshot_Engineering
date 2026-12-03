@@ -39,8 +39,11 @@ class PhotoTaker:
             self.logs.error("Camera capture failed: %s", error.stderr)
             return self._fail(temporary_path)
 
-        except subprocess.TimeoutExpired:
-            self.logs.exception("Camera capture timed out")
+        except subprocess.TimeoutExpired as error:
+            diagnostics = error.stderr or error.stdout or "No camera output captured"
+            if isinstance(diagnostics, bytes):
+                diagnostics = diagnostics.decode("utf-8", errors="replace")
+            self.logs.error("Camera capture timed out after %s seconds: %s", error.timeout, diagnostics.strip())
             return self._fail(temporary_path)
 
         except FileNotFoundError:
