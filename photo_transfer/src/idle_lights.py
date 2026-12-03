@@ -123,4 +123,5 @@ class IdleLights:
 
 if __name__ == "__main__":
     lights = IdleLights()
-    lights.idle()
+    while True:
+        lights.idle()
