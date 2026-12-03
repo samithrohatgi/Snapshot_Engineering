@@ -90,6 +90,17 @@ def test_print_image_accepts_pil_image(receipt_printer, mock_usb, photo):
   mock_usb.printer.image.assert_called_once()
 
 
+def test_receipt_accepts_branding_snapshot(receipt_printer, mock_usb, photo):
+  logo = Image.new("1", (576, 20), 1)
+  logo.putpixel((0, 0), 0)
+
+  assert receipt_printer.print_receipt(photo, {"name": "Party"}, logo)
+
+  printed = mock_usb.printer.image.call_args.args[0]
+  assert printed.tobytes() == logo.transpose(Image.Transpose.ROTATE_180).tobytes()
+  assert logo.getpixel((0, 0)) == 0
+
+
 def test_print_text(receipt_printer, mock_usb):
   assert receipt_printer.print_text("hello") is True
 

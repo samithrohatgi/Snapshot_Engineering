@@ -58,3 +58,16 @@ def test_photo_id_skips_ids_still_on_the_pi(camera, tmp_path, monkeypatch):
 
   assert camera.take_photo() == tmp_path / "bbbbbbb.jpg"
   assert (tmp_path / "aaaaaaa.jpg").read_bytes() == b"waiting to upload"
+
+
+@pytest.mark.parametrize("stderr", [b"camera frontend timed out", "camera frontend timed out"])
+def test_timeout_logs_camera_diagnostics(camera, tmp_path, monkeypatch, caplog, stderr):
+  error = subprocess.TimeoutExpired(["rpicam-still"], 15, stderr=stderr)
+  monkeypatch.setattr("src.photo_taker.subprocess.run", fake_rpicam(error))
+
+  assert camera.take_photo() is None
+
+  assert "timed out after 15 seconds" in caplog.text
+  assert "camera frontend timed out" in caplog.text
+  assert caplog.records[-1].exc_info is None
+  assert list(tmp_path.iterdir()) == []

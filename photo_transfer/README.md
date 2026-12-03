@@ -6,15 +6,17 @@ The project is being developed with mock components so that functionality can be
 
 ## Project Overview
 
-This application is part of a larger Raspberry Pi photo booth system. A separate component handles capturing photos through a camera module when a physical button is pressed.
+This application is part of a larger Raspberry Pi photo booth system. Its main
+entry point captures photos through a camera module, prints receipts, and uploads
+saved photos. It supports single-run, keyboard, and GPIO button triggers.
 
 This project is responsible for managing those photos after capture, ensuring they are reliably uploaded to Amazon S3.
 
 ### Intended Workflow
 
-1. The Raspberry Pi boots and automatically starts the uploader.
-2. A separate camera application captures photos and saves them locally.
-3. The uploader periodically checks for internet connectivity through `UCLA_WEB`.
+1. The Raspberry Pi boots and starts the GPIO listener when the service is installed.
+2. A button press captures a photo locally and prints its receipt.
+3. Each cycle checks whether the configured Wi-Fi SSID is connected.
 4. When connectivity is available, the uploader identifies pending photos.
 5. Pending photos are uploaded to an Amazon S3 bucket over HTTPS.
 6. Each local photo is deleted only after its upload is confirmed successful.
@@ -137,8 +139,9 @@ Use the API base URL (including its stage prefix, if any), without
 `/booth/current-event`. The key is sent in the `x-api-key` header; it is never
 printed. Keep the AWS credentials above while uploads still use direct S3 access.
 
-Run `python -m src.main` from `photo_transfer/`. At startup, and again when the
-Wi-Fi check succeeds, `CurrentEvent` fetches `/booth/current-event`. On an event
+Run `python -m src.main` from `photo_transfer/`. A background worker checks Wi-Fi
+at startup, after each capture/print cycle, and every 30 seconds while idle.
+When connected, `CurrentEvent` fetches `/booth/current-event`. On an event
 change it downloads the permanent `logoUrl`, follows its redirect to S3 without
 forwarding the API key, and caches `event/current.json` and `event/logo.png`.
 Logo downloads have a 30-second timeout and a 10 MB limit. The logo is flattened
@@ -149,14 +152,107 @@ Each receipt prints the logo, event name, date, photo, message, and a QR code
 linking to the photo in the event gallery, followed by one cut. Unsupported text characters and printer control
 characters are removed. Network or logo download failures retain the previous
 cached event for offline printing; without a cache the receipt is photo-only.
+Receipts use an in-memory snapshot of cached branding, so network refreshes
+do not delay capture or change a receipt midway through printing. A first
+receipt can be photo-only while the initial branding fetch is still running.
 An event without a logo removes the previous logo. Unchanged event IDs do not
 trigger another logo download.
 
 To verify on hardware, create an event with a transparent PNG logo, run the
 script, and check both cache files and the printed receipt. Disconnect Wi-Fi
 and run again to check cached printing. Reconnect and switch the current event
-to check that the branding updates. The current main script still captures one
-photo per run; button-driven continuous operation is separate work.
+to check that the branding updates.
+
+### Button and keyboard triggers
+
+Run from `photo_transfer/`:
+
+```bash
+python3 -m src.main                    # wait for physical button presses (default)
+python3 -m src.main_once               # take one photo, print, and try uploads
+python3 -m src.main --trigger keyboard  # Enter for each cycle; Ctrl+C to stop
+python3 -m src.main --trigger gpio      # wait for physical button presses
+```
+
+Keyboard mode still uses the real camera, printer, and uploader. The automated
+tests mock these devices so no Pi or AWS access is needed for tests.
+A button cycle captures a photo and prints its receipt on the main thread.
+Wi-Fi polling, event refreshes, S3 client initialization, and pending uploads
+run on one background worker. Capture never waits for network requests.
+The worker runs at startup, after each cycle, and every `SYNC_INTERVAL_SECONDS`
+(default 30) while idle. Requests while busy are coalesced into a later pass.
+This SSID check does not prove internet or DNS availability. Failed uploads
+remain on disk for retry. Photos are only selected for upload after printing
+finishes, and deleted only after confirmed upload success.
+`src.main_once` and `src.main --trigger once` retain synchronous one-shot behavior.
+
+Terminal logs include local date/time to milliseconds, severity, thread, and
+module. Button/keyboard triggers, device initialization, capture, printing,
+Wi-Fi checks, branding refreshes, each upload/deletion, and shutdown are logged.
+Camera, printing, network checks, and uploads also report elapsed time. The
+`photo-sync` thread label distinguishes background network work from `MainThread`.
+`src.main_once` uses the same timestamp format.
+
+On the Pi, install the updated requirements into its virtual environment:
+
+```bash
+python3 -m pip install -r requirements.txt
+```
+
+Set `BUTTON_GPIO` in `src/constants.py` only after confirming the wiring. This must be a
+**BCM GPIO number**, not a physical header pin number. The configured pin is `BUTTON_GPIO = 17`;
+invalid settings fail before camera/network initialization.
+Set `BUTTON_PULL_UP = True` in `src/constants.py` for a normally open button between GPIO and GND (default),
+or `BUTTON_PULL_UP = False` for a normally open button between GPIO and 3.3V.
+Never apply 5V to a GPIO input. Confirm whether any external board already
+provides pull resistors before using these internal-pull configurations.
+The old `button_integration/photo_button.py` uses BOARD numbering and a pull-down;
+do not copy its pin number directly into `BUTTON_GPIO` or run both listeners.
+See the [GPIO Zero button documentation](https://gpiozero.readthedocs.io/en/stable/api_input.html).
+
+GPIO mode uses 50 ms software debounce. It waits for release before accepting
+each new press, including at startup. Holding the button does not repeat.
+Presses during capture or printing are discarded; background uploads do not block presses; a button still held
+when the cycle finishes must be released and pressed again. Cycles run on the
+main thread without a press queue. Recoverable cycle failures are logged and
+the listener waits for the next press. Ctrl+C and SIGTERM unwind the GPIO context
+and release the pin after the worker finishes its active sync. Shutdown can wait
+for an active network request or SDK retry; it does not cancel transfers.
+A forced kill or power loss cannot perform cleanup.
+
+Before enabling boot startup, verify on hardware: idle without capture, one
+capture per press, long holds, rapid presses, ignored presses during printing,
+captures during uploads, offline capture/printing, retained failed uploads,
+automatic retries after reconnection, and
+clean exit with Ctrl+C. Check that the configured GPIO backend is supported by
+the Pi OS and that the `snapshot` user can access GPIO, camera, and USB printer.
+
+### Start the GPIO listener at boot
+
+`deploy/snapshot-booth.service` is prepared for user `snapshot` and the checkout
+at `/home/snapshot/Snapshot_Engineering`. Adjust its user and absolute paths if
+needed. The service uses the virtual environment directly and the application
+loads `.env`; shell activation is unnecessary. Confirm the GPIO settings and
+manual hardware checks first, then install it on the Pi:
+
+```bash
+sudo cp deploy/snapshot-booth.service /etc/systemd/system/snapshot-booth.service
+sudo systemctl daemon-reload
+sudo systemctl enable --now snapshot-booth.service
+systemctl status snapshot-booth.service
+journalctl -u snapshot-booth.service -f
+```
+
+To stop the listener before running manual tests:
+
+```bash
+sudo systemctl stop snapshot-booth.service
+```
+
+Disable boot startup with `sudo systemctl disable --now snapshot-booth.service`.
+The service restarts after an unexpected process failure; recovered cycle errors
+leave the existing listener running. It can start offline, using cached branding.
+See [systemd service documentation](https://www.freedesktop.org/software/systemd/man/latest/systemd.service.html).
 
 ### 5. Run Tests
 

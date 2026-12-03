@@ -9,6 +9,10 @@ NETWORK = "samith’s iphone"
 SYSTEM = "Pi"
 BUCKET = "snapshot-photo"
 
+BUTTON_GPIO = 17          # Set to the wired BCM GPIO number (0-27), not a header pin
+BUTTON_PULL_UP = True       # True: button to GND; False: button to 3.3V
+SYNC_INTERVAL_SECONDS = 30  # Retry pending uploads in the background while idle
+
 LED_COUNT  = 35
 LED_PIN    = 18
 BRIGHTNESS = 60          # 0-255, keep low while testing
