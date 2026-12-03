@@ -8,7 +8,7 @@ from escpos.constants import QR_ECLEVEL_M
 from escpos.exceptions import DeviceNotFoundError
 from escpos.printer import Dummy
 from PIL import Image
-from src.constants import PRINT_WIDTH_PX, PRINTER_TIMEOUT_MS, SPACER_LINES
+from src.constants import LOGO_TOP_LINES, PRINT_WIDTH_PX, PRINTER_TIMEOUT_MS, SPACER_LINES
 from src.photo_processing import process_photo
 from src.receipt_printer import ReceiptPrinter, load_watermark, _find_endpoints, format_date, photo_gallery_url
 
@@ -171,10 +171,11 @@ def test_endpoints_require_out_endpoint():
 GALLERY = "https://site/?e=7#Xk3_9aQ-m2Zb"
 
 
-def printed_actions(printer):
+def printed_actions(printer, last_gap=SPACER_LINES):
   """Printed elements, spacers and cuts in order; also checks every spacer's size."""
   calls = [call for call in printer.method_calls if call[0] in ("image", "text", "qr", "ln", "cut")]
-  assert all(call.args == (SPACER_LINES,) for call in calls if call[0] == "ln")
+  gaps = [call.args[0] for call in calls if call[0] == "ln"]
+  assert gaps == [SPACER_LINES] * (len(gaps) - 1) + [last_gap]
   return [call[0] for call in calls]
 
 
@@ -185,7 +186,7 @@ def test_event_receipt_order_and_single_cut(receipt_printer, mock_usb, photo, tm
                room="Room 1", message="Thanks!\x1b\x00", galleryUrl=GALLERY)
   assert receipt_printer.print_receipt(photo, event, logo_path)
   # Printed upside down, last element first: watermark, QR (padded like qr()), message, photo, date, title, logo.
-  assert printed_actions(mock_usb.printer) == [
+  assert printed_actions(mock_usb.printer, last_gap=LOGO_TOP_LINES) == [
     "image", "ln", "text", "image", "text", "ln", "text", "ln", "image", "ln", "text", "text", "ln", "image", "ln", "cut"]
   text = [call.args[0] for call in mock_usb.printer.text.call_args_list]
   assert text == ["\n\n", "\n", "Thanks!\n", "Dec 5, 2026\n", "Cafe\n"]

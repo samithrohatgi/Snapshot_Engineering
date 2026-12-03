@@ -16,6 +16,7 @@ from escpos.exceptions import Error as EscposError
 from escpos.printer import Usb
 
 from .constants import (
+  LOGO_TOP_LINES,
   PRINT_WIDTH_PX,
   PRINTER_PRODUCT_ID,
   PRINTER_TIMEOUT_MS,
@@ -147,7 +148,7 @@ class ReceiptPrinter:
         printer.ln(SPACER_LINES)
       if logo is not None:
         printer.image(rotated(logo))
-        printer.ln(SPACER_LINES)
+        printer.ln(LOGO_TOP_LINES)
 
     return self._print(job)
 
