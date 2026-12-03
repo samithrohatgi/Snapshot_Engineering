@@ -1,0 +1,2 @@
+# Install with visudo -f /etc/sudoers.d/snapshot-shutdown after verifying the path.
+snapshot ALL=(root) NOPASSWD: /usr/sbin/shutdown now
