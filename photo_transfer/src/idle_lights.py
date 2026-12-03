@@ -125,15 +125,4 @@ class IdleLights:
 def main():
     """Run the idle animation until Ctrl+C, then turn off the LEDs."""
     lights = IdleLights()
-    try:
-        lights.idle()
-        while True:
-            time.sleep(1)
-    except KeyboardInterrupt:
-        pass
-    finally:
-        lights.stop()
-
-
-if __name__ == "__main__":
-    main()
+    lights.idle()
