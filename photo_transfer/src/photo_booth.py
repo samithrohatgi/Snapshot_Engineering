@@ -4,7 +4,12 @@ from contextlib import nullcontext
 import logging
 import signal
 import subprocess
+import threading
+import time
 
+from PIL import Image
+
+from .background_sync import BackgroundSync
 from .batch_uploader import BatchUploader
 from .constants import (
     BUCKET,
@@ -15,6 +20,7 @@ from .constants import (
     PRINTER_PRODUCT_ID,
     PRINTER_VENDOR_ID,
     SYSTEM,
+    SYNC_INTERVAL_SECONDS,
 )
 from .current_event import CurrentEvent
 from .network_checker import NetworkChecker
@@ -35,6 +41,8 @@ class PhotoBooth:
             raise ValueError(f"Unknown trigger: {trigger}")
         self.trigger = trigger
         self.button = ButtonTrigger(BUTTON_GPIO, BUTTON_PULL_UP) if trigger == "gpio" else None
+        self._photo_lock = threading.Lock()
+        self._branding = (None, None)
 
     def run(self):
         previous = signal.signal(signal.SIGTERM, self._stop)
@@ -42,12 +50,16 @@ class PhotoBooth:
             # Open GPIO first so wiring/backend errors precede device or network work.
             with self.button if self.button is not None else nullcontext():
                 self._initialize_devices()
-                if self.button is not None:
-                    self.button.run(self.capture)
-                elif self.trigger == "keyboard":
-                    listen_keyboard(self.capture)
-                else:
+                if self.trigger == "once":
+                    self._refresh_event()
                     self.capture()
+                else:
+                    self._cache_branding()
+                    with BackgroundSync(self._sync, SYNC_INTERVAL_SECONDS) as self.sync:
+                        if self.button is not None:
+                            self.button.run(self.capture)
+                        else:
+                            listen_keyboard(self.capture)
         except KeyboardInterrupt:
             logs.info("Photo booth stopped")
         finally:
@@ -55,19 +67,35 @@ class PhotoBooth:
 
     def _initialize_devices(self):
         self.events = CurrentEvent()
-        self._refresh_event()
         self.photos = PhotoStore(PHOTO_DIRECTORY)
         self.poller = NetworkChecker(NETWORK, SYSTEM)
-        self.uploader = BatchUploader(self.photos, BUCKET)
+        self.uploader = None
         self.camera = PhotoTaker(PHOTO_DIRECTORY)
         self.printer = ReceiptPrinter(PRINTER_VENDOR_ID, PRINTER_PRODUCT_ID)
 
     def capture(self):
-        """Capture and print locally, then attempt to upload pending photos."""
-        photo = self.camera.take_photo()
-        if photo is not None:
-            self.printer.print_receipt(photo, self.events.load_event(), self.events.logo_path)
+        """Capture and print locally; continuous modes sync on a separate thread."""
+        try:
+            # The worker only holds this lock to list files, never during network I/O.
+            # A new JPEG cannot be selected for deletion until printing finishes.
+            with self._photo_lock:
+                started = time.monotonic()
+                logs.info("Taking photo")
+                photo = self.camera.take_photo()
+                logs.info("Camera finished in %.2f seconds", time.monotonic() - started)
+                if photo is not None:
+                    if self.trigger == "once":
+                        event, logo = self.events.load_event(), self.events.logo_path
+                    else:
+                        event, logo = self._branding
+                    self.printer.print_receipt(photo, event, logo)
+        finally:
+            if self.trigger != "once":
+                self.sync.request()
+        if self.trigger == "once":
+            self._sync()
 
+    def _sync(self):
         try:
             online = self.poller.poll()
         except (OSError, subprocess.SubprocessError):
@@ -75,7 +103,25 @@ class PhotoBooth:
             online = False
         if online:
             self._refresh_event()
-            self.uploader.upload()
+            if self.trigger != "once":
+                self._cache_branding()
+            if self.uploader is None:
+                self.uploader = BatchUploader(self.photos, BUCKET)
+            with self._photo_lock:
+                pending = self.photos.get_pending_photos()
+            self.uploader.upload(pending)
+
+    def _cache_branding(self):
+        """Publish local branding as one snapshot without locking network requests."""
+        event = self.events.load_event()
+        logo = None
+        if event:
+            try:
+                with Image.open(self.events.logo_path) as source:
+                    logo = source.copy()
+            except (OSError, TypeError):
+                logs.debug("No readable cached logo")
+        self._branding = (event, logo)
 
     def _refresh_event(self):
         try:

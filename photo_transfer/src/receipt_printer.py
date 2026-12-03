@@ -74,7 +74,9 @@ class ReceiptPrinter:
       self.logs.exception("Could not read image %s", photo)
       return False
     logo = None
-    if event and logo_path and Path(logo_path).is_file():
+    if event and isinstance(logo_path, Image.Image):
+      logo = logo_path.copy()
+    elif event and logo_path and Path(logo_path).is_file():
       try:
         with Image.open(logo_path) as source:
           logo = source.copy()

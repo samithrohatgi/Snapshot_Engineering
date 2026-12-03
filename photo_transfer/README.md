@@ -139,8 +139,9 @@ Use the API base URL (including its stage prefix, if any), without
 `/booth/current-event`. The key is sent in the `x-api-key` header; it is never
 printed. Keep the AWS credentials above while uploads still use direct S3 access.
 
-Run `python -m src.main` from `photo_transfer/`. At startup, and again when the
-Wi-Fi check succeeds, `CurrentEvent` fetches `/booth/current-event`. On an event
+Run `python -m src.main` from `photo_transfer/`. A background worker checks Wi-Fi
+at startup, after each capture/print cycle, and every 30 seconds while idle.
+When connected, `CurrentEvent` fetches `/booth/current-event`. On an event
 change it downloads the permanent `logoUrl`, follows its redirect to S3 without
 forwarding the API key, and caches `event/current.json` and `event/logo.png`.
 Logo downloads have a 30-second timeout and a 10 MB limit. The logo is flattened
@@ -151,6 +152,9 @@ Each receipt prints the logo, event name, date, photo, message, and a QR code
 linking to the photo in the event gallery, followed by one cut. Unsupported text characters and printer control
 characters are removed. Network or logo download failures retain the previous
 cached event for offline printing; without a cache the receipt is photo-only.
+Receipts use an in-memory snapshot of cached branding, so network refreshes
+do not delay capture or change a receipt midway through printing. A first
+receipt can be photo-only while the initial branding fetch is still running.
 An event without a logo removes the previous logo. Unchanged event IDs do not
 trigger another logo download.
 
@@ -172,12 +176,15 @@ python3 -m src.main --trigger gpio      # wait for physical button presses
 
 Keyboard mode still uses the real camera, printer, and uploader. The automated
 tests mock these devices so no Pi or AWS access is needed for tests.
-Camera, printer, and uploader are initialized once per process. A cycle captures
-a photo, prints a receipt, checks the configured Wi-Fi SSID, and attempts pending
-uploads. This SSID check does not prove internet or DNS availability. Upload
-failures leave photos on disk for the next cycle; retries occur on the next
-trigger, not on an idle timer. Printing uses cached branding before the network
-check. Network calls and SDK retries can keep a cycle busy for some time.
+A button cycle captures a photo and prints its receipt on the main thread.
+Wi-Fi polling, event refreshes, S3 client initialization, and pending uploads
+run on one background worker. Capture never waits for network requests.
+The worker runs at startup, after each cycle, and every `SYNC_INTERVAL_SECONDS`
+(default 30) while idle. Requests while busy are coalesced into a later pass.
+This SSID check does not prove internet or DNS availability. Failed uploads
+remain on disk for retry. Photos are only selected for upload after printing
+finishes, and deleted only after confirmed upload success.
+`src.main_once` and `src.main --trigger once` retain synchronous one-shot behavior.
 
 On the Pi, install the updated requirements into its virtual environment:
 
@@ -198,15 +205,18 @@ See the [GPIO Zero button documentation](https://gpiozero.readthedocs.io/en/stab
 
 GPIO mode uses 50 ms software debounce. It waits for release before accepting
 each new press, including at startup. Holding the button does not repeat.
-Presses during capture, printing, or upload are discarded; a button still held
+Presses during capture or printing are discarded; background uploads do not block presses; a button still held
 when the cycle finishes must be released and pressed again. Cycles run on the
 main thread without a press queue. Recoverable cycle failures are logged and
 the listener waits for the next press. Ctrl+C and SIGTERM unwind the GPIO context
-and release the pin. A forced kill or power loss cannot perform cleanup.
+and release the pin after the worker finishes its active sync. Shutdown can wait
+for an active network request or SDK retry; it does not cancel transfers.
+A forced kill or power loss cannot perform cleanup.
 
 Before enabling boot startup, verify on hardware: idle without capture, one
-capture per press, long holds, rapid presses, presses during printing/upload,
-offline capture/printing, retained failed uploads, retry on a later press, and
+capture per press, long holds, rapid presses, ignored presses during printing,
+captures during uploads, offline capture/printing, retained failed uploads,
+automatic retries after reconnection, and
 clean exit with Ctrl+C. Check that the configured GPIO backend is supported by
 the Pi OS and that the `snapshot` user can access GPIO, camera, and USB printer.
 

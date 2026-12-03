@@ -17,8 +17,9 @@ class BatchUploader:
         self.logs = logging.getLogger(__name__)
         self.bucket = bucket
 
-    def upload(self):
-        photos = self.batch.get_pending_photos()
+    def upload(self, photos=None):
+        if photos is None:
+            photos = self.batch.get_pending_photos()
 
         for photo in photos:
             try:
